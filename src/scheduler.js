@@ -31,11 +31,17 @@ export async function createScheduler({ dataDir, clock = { now: () => Date.now()
   await fs.mkdir(dataDir, { recursive: true });
   const path = queuePath(dataDir);
 
-  // restore persisted queue (best-effort)
+  // restore persisted queue (best-effort). Retry state is per-process: a task
+  // restored after a restart starts with a clean backoff instead of inheriting
+  // the attempt count (and the 5-minute ceiling) of the previous process.
   let queue = [];
   try {
     const parsed = JSON.parse(await fs.readFile(path, 'utf8'));
-    if (Array.isArray(parsed.items)) queue = parsed.items.filter((it) => it && it.id && typeof it.sendAt === 'number');
+    if (Array.isArray(parsed.items)) {
+      queue = parsed.items
+        .filter((it) => it && it.id && typeof it.sendAt === 'number')
+        .map((it) => ({ ...it, attempts: 0, retryAt: 0 }));
+    }
   } catch {
     /* missing/corrupt → start empty */
   }
@@ -67,11 +73,11 @@ export async function createScheduler({ dataDir, clock = { now: () => Date.now()
       } catch (err) {
         item.attempts = (item.attempts || 0) + 1;
         item.lastError = String(err && err.message);
-        if (err && err.code === 'NO_LIVE_AGENT') {
-          // Target session has no live agent: keep the ORIGINAL due time so the
-          // task is resent as soon as the session appears, but poll on an
-          // interval — re-arming at zero delay would spin this loop (and the
-          // persist below) thousands of times per minute.
+        if (err && (err.code === 'NO_LIVE_AGENT' || err.code === 'WAKE_UNAVAILABLE')) {
+          // No live agent (or the wake capability is still wiring up): keep the
+          // ORIGINAL due time so the task is resent as soon as the session
+          // appears, but poll on an interval — re-arming at zero delay would
+          // spin this loop (and the persist below) thousands of times a minute.
           item.retryAt = now + noAgentRetryMs;
         } else {
           // keep for retry: re-add with backoff pushed due time

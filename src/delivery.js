@@ -104,6 +104,10 @@ export function createFollowupDelivery({
       try {
         agent = (await resolveAgent(item)) ?? null;
       } catch (err) {
+        // WAKE_UNAVAILABLE means the host services are not wired yet (a boot
+        // race): the scheduler polls for it like a missing agent. Any other
+        // wake failure backs off.
+        if (err && err.code === 'WAKE_UNAVAILABLE') throw err;
         const wrapped = new Error(`无法唤醒会话代理：${String(err?.message || err)}`);
         wrapped.code = 'WAKE_FAILED';
         wrapped.cause = err;

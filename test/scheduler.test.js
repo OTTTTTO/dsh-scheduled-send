@@ -146,6 +146,35 @@ test('other errors re-queue with bounded backoff', async () => {
   await sched.dispose();
 });
 
+test('restore resets retry state (a stale attempt count must not inherit a 5-minute ceiling)', async () => {
+  const dir = await mkdtemp();
+  await fs.writeFile(`${dir}/tasks.json`, JSON.stringify({
+    items: [{ id: 'task-1-5000', content: 'old', sendAt: 5_000, conversationId: 's', attempts: 900, retryAt: 12_345, lastError: 'no live' }],
+  }), 'utf8');
+  const sched = await createScheduler({ dataDir: dir, clock: fakeClock(1_000_000), timers: manualTimers(), deliver: async () => {} });
+  const item = sched.list()[0];
+  assert.equal(item.attempts, 0, 'fresh backoff after a restart');
+  assert.equal(item.retryAt, 0, 'stale poll deadline dropped');
+  assert.equal(item.sendAt, 5_000, 'due time preserved');
+  await sched.dispose();
+});
+
+test('WAKE_UNAVAILABLE (host services not wired yet) polls like a missing agent', async () => {
+  const dir = await mkdtemp();
+  const clock = fakeClock();
+  let attempts = 0;
+  const sched = await createScheduler({
+    dataDir: dir, clock, timers: manualTimers(), noAgentRetryMs: 5_000,
+    deliver: async () => { attempts++; const e = new Error('no agents yet'); e.code = 'WAKE_UNAVAILABLE'; throw e; },
+  });
+  await sched.schedule({ content: 'boot race', sendAt: 5_000, conversationId: 's' });
+  clock.advance(6_000);
+  await sched.tick();
+  assert.equal(attempts, 1);
+  assert.equal(sched.list()[0].retryAt, 1_011_000, 'polled, not backed off');
+  await sched.dispose();
+});
+
 test('schedule validates content and sendAt', async () => {
   const dir = await mkdtemp();
   const sched = await createScheduler({ dataDir: dir, clock: fakeClock(), timers: manualTimers(), deliver: async () => {} });

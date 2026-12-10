@@ -8,7 +8,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@ottttto/dsh-scheduled-send)](https://www.npmjs.com/package/@ottttto/dsh-scheduled-send)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/OTTTTTO/dsh-scheduled-send)](https://github.com/OTTTTTO/dsh-scheduled-send/stargazers)
-[![tests](https://img.shields.io/badge/tests-80%2F80%20green-brightgreen)](#%EF%B8%8F-开发)
+[![tests](https://img.shields.io/badge/tests-83%2F83%20green-brightgreen)](#%EF%B8%8F-开发)
 
 <br />
 
@@ -154,7 +154,7 @@ Delivery by default needs a **live agent** for the target conversation, and an i
 
 ```bash
 npm install
-npm test            # 80 项测试全绿（node --test，红绿 TDD 全程）
+npm test            # 83 项测试全绿（node --test，红绿 TDD 全程）
 npm run build       # 重建客户端 bundle（改 src/client-*.js 后必须执行）
 ```
 

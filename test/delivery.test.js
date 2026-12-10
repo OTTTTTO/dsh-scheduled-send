@@ -163,3 +163,16 @@ test('a failing wake reports WAKE_FAILED (backoff) instead of NO_LIVE_AGENT (pol
     (err) => err.code === 'WAKE_FAILED' && /writer held/.test(err.message) && err.cause instanceof Error,
   );
 });
+
+test('a wake without host services yet keeps WAKE_UNAVAILABLE (poll, not backoff)', async () => {
+  const ctx = mkCtx();
+  const tracking = installAgentTracking(ctx);
+  const deliver = createFollowupDelivery({
+    tracking,
+    resolveAgent: async () => { const err = new Error('agents service not composed'); err.code = 'WAKE_UNAVAILABLE'; throw err; },
+  });
+  await assert.rejects(
+    () => deliver({ id: 't1', content: 'x', conversationId: 'sess-1' }),
+    (err) => err.code === 'WAKE_UNAVAILABLE',
+  );
+});
