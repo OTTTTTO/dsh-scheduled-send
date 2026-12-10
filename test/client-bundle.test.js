@@ -514,8 +514,7 @@ test('i18n: zh+en baseline plus an ru dictionary register on the locale service;
   }
 });
 
-test('i18n: the composer button reads English by default, Chinese and Russian through the seat', () => {
-  const react = makeInteractiveReact();
+test('i18n: the composer button reads English by default, Chinese and Russian through the seat', () => {  const react = makeInteractiveReact();
   const mod = loadBundle(react);
   const captured = applySlots(mod);
   const base = { ...captured.props.right, useInput: () => '' };
@@ -532,5 +531,44 @@ test('i18n: the composer button reads English by default, Chinese and Russian th
   react.reset();
   const russian = JSON.stringify(texts(expandFn(captured.right.__comp({ ...base, t: (key) => ru[key] }))));
   assert.match(russian, /⏰ Запланировать/, 'the ru seat renders the Russian dictionary');
+});
+
+// --- settings: deliver without a live agent -----------------------------------
+test('sidebar panel: the deliver-without-a-live-agent switch mirrors the host setting and POSTs the toggle', async () => {
+  const react = makeInteractiveReact();
+  const mod = loadBundle(react);
+  const captured = applySlots(mod, mkSessions({}));
+  const calls = [];
+  globalThis.fetch = async (path, opts = {}) => {
+    calls.push({ path, method: opts.method || 'GET', body: opts.body });
+    if ((opts.method || 'GET') === 'POST' && path.includes('/config')) {
+      return { ok: true, json: async () => ({ settings: JSON.parse(opts.body) }) };
+    }
+    return { ok: true, json: async () => ({ now: 0, tasks: [], settings: { deliverWithoutLiveAgent: false } }) };
+  };
+
+  react.reset();
+  let tree = expandFn(captured.sidebar.__comp({}));
+  const entryBtn = findAll(tree, (n) => n.type === 'button' && /Scheduled sends/i.test(texts(n).join('')))[0];
+  entryBtn.props.onClick();
+  react.runEffects();
+  await new Promise((r) => setTimeout(r, 5));
+  react.reset();
+  tree = expandFn(captured.sidebar.__comp({}));
+
+  const box = findAll(tree, (n) => n.type === 'input' && n.props?.type === 'checkbox')[0];
+  assert.ok(box, 'switch rendered in the panel');
+  assert.equal(box.props.checked, false, 'reflects the host setting (off by default)');
+
+  box.props.onChange({ target: { checked: true } });
+  await new Promise((r) => setTimeout(r, 5));
+  const post = calls.find((c) => c.method === 'POST' && c.path.includes('/config'));
+  assert.ok(post, 'toggle POSTs the config route');
+  assert.deepEqual(JSON.parse(post.body), { deliverWithoutLiveAgent: true });
+
+  react.reset();
+  tree = expandFn(captured.sidebar.__comp({}));
+  const box2 = findAll(tree, (n) => n.type === 'input' && n.props?.type === 'checkbox')[0];
+  assert.equal(box2.props.checked, true, 'switch shows the saved value after the POST');
 });
 

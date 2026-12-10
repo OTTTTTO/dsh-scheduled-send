@@ -2,11 +2,15 @@
 // Each task carries {content, sendAt, conversationId, model?} and fires via
 // the deliver callback at sendAt. The queue survives restarts (restored +
 // re-armed; overdue tasks are re-delivered to their ORIGINAL conversation),
-// NO_LIVE_AGENT failures keep the original due time so the task is resent as
-// soon as the session reappears (恢复后补发), other failures retry with
-// bounded backoff. Clock and timers are injectable for tests.
+// NO_LIVE_AGENT failures keep the ORIGINAL due time (so the task is resent as
+// soon as the session reappears) but poll on a bounded interval instead of
+// spinning at zero delay, other failures retry with bounded backoff. Clock and
+// timers are injectable for tests.
 
 import { fs } from './deps.js';
+
+/** Poll interval while the target conversation has no live agent. */
+export const NO_AGENT_RETRY_MS = 5_000;
 
 function queuePath(dataDir) {
   return `${dataDir}/tasks.json`;
@@ -20,8 +24,9 @@ function queuePath(dataDir) {
  * @param {{setTimeoutAt:(fn,atMs)=>id, clearTimeout:(id)=>void}} [opts.timers]
  *        injectable timer queue; defaults to global setTimeout/clearTimeout
  * @param {(item:object)=>Promise<void>} opts.deliver deliver one due task
+ * @param {number} [opts.noAgentRetryMs] poll interval while no agent is live
  */
-export async function createScheduler({ dataDir, clock = { now: () => Date.now() }, timers = defaultTimers(), deliver } = {}) {
+export async function createScheduler({ dataDir, clock = { now: () => Date.now() }, timers = defaultTimers(), deliver, noAgentRetryMs = NO_AGENT_RETRY_MS } = {}) {
   if (typeof deliver !== 'function') throw new Error('createScheduler: deliver callback required');
   await fs.mkdir(dataDir, { recursive: true });
   const path = queuePath(dataDir);
@@ -42,12 +47,19 @@ export async function createScheduler({ dataDir, clock = { now: () => Date.now()
     await fs.writeFile(path, JSON.stringify({ items: queue }, null, 2) + '\n', 'utf8');
   };
 
-  const nextDue = () => queue.reduce((m, it) => (m === null || it.sendAt < m ? it.sendAt : m), null);
+  /**
+   * When an item is next eligible: its original due time, pushed to `retryAt`
+   * only while a NO_LIVE_AGENT poll is pending. `sendAt` itself is never
+   * rewritten for that case, so the task keeps reading as overdue (and is
+   * delivered the moment the conversation has an agent again).
+   */
+  const effectiveAt = (it) => (it.retryAt && it.retryAt > it.sendAt ? it.retryAt : it.sendAt);
+  const nextDue = () => queue.reduce((m, it) => (m === null || effectiveAt(it) < m ? effectiveAt(it) : m), null);
 
   const fireDue = async () => {
     const now = clock.now();
     // fire in sendAt order (ascending)
-    const due = queue.filter((it) => it.sendAt <= now).sort((a, b) => a.sendAt - b.sendAt);
+    const due = queue.filter((it) => effectiveAt(it) <= now).sort((a, b) => a.sendAt - b.sendAt);
     for (const item of due) {
       queue = queue.filter((it) => it.id !== item.id); // remove first; re-queue on failure
       try {
@@ -56,12 +68,15 @@ export async function createScheduler({ dataDir, clock = { now: () => Date.now()
         item.attempts = (item.attempts || 0) + 1;
         item.lastError = String(err && err.message);
         if (err && err.code === 'NO_LIVE_AGENT') {
-          // target session not live yet: keep the ORIGINAL due time so the
-          // task is resent as soon as the session appears (恢复后补发), not
-          // delayed by delivery backoff.
+          // Target session has no live agent: keep the ORIGINAL due time so the
+          // task is resent as soon as the session appears, but poll on an
+          // interval — re-arming at zero delay would spin this loop (and the
+          // persist below) thousands of times per minute.
+          item.retryAt = now + noAgentRetryMs;
         } else {
           // keep for retry: re-add with backoff pushed due time
           item.sendAt = Math.max(clock.now(), now) + Math.min(60_000 * 2 ** (item.attempts - 1), 300_000);
+          item.retryAt = 0;
         }
         queue.push(item);
       }

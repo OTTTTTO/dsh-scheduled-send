@@ -60,32 +60,57 @@ export function installAgentTracking(ctx) {
 }
 
 /**
+ * The target conversation has no live agent. Kept as a distinct code because
+ * the scheduler polls (instead of backing off) and preserves the due time.
+ * @returns {Error}
+ */
+export function noLiveAgentError() {
+  const err = new Error('当前无活跃会话代理，任务保留在队列等待会话恢复后补发');
+  err.code = 'NO_LIVE_AGENT';
+  return err;
+}
+
+/**
  * Build the delivery callback for the scheduler: inject one due task into the
  * live session of its conversation as a follow-up user message.
+ *
+ * `resolveAgent(item)` is the optional wake hook: when the conversation has no
+ * live agent it may resolve (or resume) one, so the setting
+ * "deliver without a live agent" can hand the message to a cold session. Its
+ * rejection is reported as WAKE_FAILED, which the scheduler retries with
+ * backoff rather than the no-agent poll.
  * @param {object} p
  * @param {{live:()=>any[]}} p.tracking agent tracking from installAgentTracking
  * @param {(spec:object)=>object} [p.createUserMessage] message factory (injectable)
  * @param {string} [p.pluginName]
+ * @param {(item:object)=>Promise<any>} [p.resolveAgent] wake hook for cold sessions
  * @returns {(item:{id:string, content:string, conversationId?:string, model?:object}) => Promise<true>}
  */
 export function createFollowupDelivery({
   tracking,
   createUserMessage = defaultCreateUserMessage,
   pluginName = PLUGIN_NAME,
+  resolveAgent = null,
 } = {}) {
   return async function deliver(item) {
     const live = tracking.live();
     // bind to the task's conversation (agent.id === conversationId): a task
     // bound to a conversation NEVER falls through to another live session
     // (会话绑定); only legacy tasks without a conversationId may use any agent.
-    const agent = item.conversationId
+    let agent = item.conversationId
       ? live.find((a) => a.id === item.conversationId) ?? null
       : live[0] ?? null;
-    if (!agent) {
-      const err = new Error('当前无活跃会话代理，任务保留在队列等待会话恢复后补发');
-      err.code = 'NO_LIVE_AGENT';
-      throw err;
+    if (!agent && typeof resolveAgent === 'function') {
+      try {
+        agent = (await resolveAgent(item)) ?? null;
+      } catch (err) {
+        const wrapped = new Error(`无法唤醒会话代理：${String(err?.message || err)}`);
+        wrapped.code = 'WAKE_FAILED';
+        wrapped.cause = err;
+        throw wrapped;
+      }
     }
+    if (!agent) throw noLiveAgentError();
     const message = createUserMessage({
       content: [{ type: 'text', text: item.content }],
       source: { kind: 'user', via: pluginName },

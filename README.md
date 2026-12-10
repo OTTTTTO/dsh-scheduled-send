@@ -8,7 +8,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@ottttto/dsh-scheduled-send)](https://www.npmjs.com/package/@ottttto/dsh-scheduled-send)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/OTTTTTO/dsh-scheduled-send)](https://github.com/OTTTTTO/dsh-scheduled-send/stargazers)
-[![tests](https://img.shields.io/badge/tests-67%2F67%20green-brightgreen)](#%EF%B8%8F-开发)
+[![tests](https://img.shields.io/badge/tests-80%2F80%20green-brightgreen)](#%EF%B8%8F-开发)
 
 <br />
 
@@ -26,6 +26,7 @@
 
 - [✨ 功能一览](#-功能一览)
 - [🌐 语言 / Language](#-语言--language)
+- [🛎 无活跃会话时投递](#-无活跃会话时投递--deliver-without-a-live-agent)
 - [🚀 安装](#-安装)（含更新 / 源码安装 / 常见问题）
 - [🖼️ 使用演示](#%EF%B8%8F-使用演示)
 - [🧠 工作原理](#-工作原理)
@@ -55,6 +56,7 @@ The plugin UI follows the DSH language setting. Chinese, English and Russian dic
 - **📋 会话内折叠列表**：输入框上方显示本会话任务；多条时常显最先到期 1 条 + 「其余 N 条 ⌄」可展开/收起；任意条数均可手动折叠
 - **♻️ 断电补发**：任务持久化在本地（`~/.dsh/dsh-scheduled-send/tasks.json`），重启 DSH 后恢复队列并向原会话补发；会话不在线时保留任务，恢复即补发
 - **📱 移动端适配**：≤480px 近全宽弹窗、≥40px 触控高度、面板默认收起、防横向溢出
+- **🛎 无活跃会话也能投递**（v0.5.0+）：到点时若原会话没有活跃 agent，插件可先唤醒该会话再投递，无需你手动打开（见下节）
 
 ## 🚀 安装
 
@@ -117,6 +119,20 @@ cd /path/to/dsh-scheduled-send && node scripts/build-client.mjs     # 改过 src
 
 </div>
 
+## 🛎 无活跃会话时投递 / Deliver without a live agent
+
+到点投递默认要求目标会话**有一个活跃 agent**。会话空闲后 agent 会被宿主卸载，任务就留在队列里等到会话重新活起来——这正是很多「到点了怎么没发」的原因。
+
+v0.5.0 起插件提供一个开关：**侧边栏「定时任务」面板 → 「无活跃会话时也投递」**（默认关闭）。打开后，到点若没有活跃 agent，插件会先通过宿主 `ctx.agents` 唤醒（resume）该会话，再以正常用户气泡投递。
+
+- 开关状态持久化在 `<dataDir>/config.json`，也可以用插件行的 `config: { deliverWithoutLiveAgent: true }` 设默认值；
+- 界面文案跟随 DSH 语言（zh / en / ru）；
+- 唤醒会**启动一次模型回合**并消耗 token，所以默认关闭，由你决定；
+- 唤醒失败（会话已删、写入句柄被占）按退避重试（1→2→4→5 分钟上限），不会死循环；
+- 关闭时行为与旧版一致：任务保留、按 5 秒间隔轮询，等你打开会话后立即补发。
+
+Delivery by default needs a **live agent** for the target conversation, and an idle session's agent is unloaded by the host — which is why a scheduled message can sit in the queue. The switch above (sidebar *Scheduled sends* panel, off by default) makes the plugin resume the conversation through the host `ctx.agents` service first and deliver into it. It starts a model turn, so it stays opt-in. The state is persisted in `<dataDir>/config.json` and can also be defaulted from the bundle row's `config`.
+
 ## 🧠 工作原理
 
 - **宿主半**（`src/index.js`）：调度器持久化任务队列；到点经 `runMaintenance + followup` 把消息（`source.kind: "user"`，与官方发送路径一致）注入目标会话的 agent——这正是消息能以**正常用户气泡**渲染、且**无需浏览器在线**的原因
@@ -138,7 +154,7 @@ cd /path/to/dsh-scheduled-send && node scripts/build-client.mjs     # 改过 src
 
 ```bash
 npm install
-npm test            # 63 项测试全绿（node --test，红绿 TDD 全程）
+npm test            # 80 项测试全绿（node --test，红绿 TDD 全程）
 npm run build       # 重建客户端 bundle（改 src/client-*.js 后必须执行）
 ```
 

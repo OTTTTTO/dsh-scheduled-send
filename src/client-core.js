@@ -163,12 +163,13 @@ export function annotateSessions(tasks, sessionsById) {
  * @param {(id:string)=>Promise<boolean>} deps.cancelSchedule
  * @param {() => number} [deps.now]
  */
-export function createScheduledClientState({ fetchState, postSchedule, cancelSchedule, now = () => Date.now() } = {}) {
+export function createScheduledClientState({ fetchState, postSchedule, cancelSchedule, postSettings, now = () => Date.now() } = {}) {
   let tasks = [];
   let error = null;
   let timer = null;
   let stopped = false;
   let sessionId = null; // this dock belongs to exactly one conversation
+  let settings = {}; // plugin settings reported by the host (state route)
   const recentAdds = new Map(); // id → addedAt (FIX 4 grace window)
   // per-conversation cache: switching sessions shows the cached list
   // INSTANTLY (no ~1s wait for the network), then refresh() revalidates.
@@ -216,6 +217,19 @@ export function createScheduledClientState({ fetchState, postSchedule, cancelSch
     lastError() {
       return error;
     },
+    /** Plugin settings last reported by the host (state route). */
+    settings() {
+      return { ...settings };
+    },
+    /**
+     * Flip one plugin setting on the host and keep the reported value.
+     * @param {Record<string, unknown>} patch
+     */
+    async setSettings(patch) {
+      if (typeof postSettings !== 'function') throw new Error('postSettings is not configured');
+      settings = { ...settings, ...(await postSettings(patch)) };
+      return this.settings();
+    },
     snapshot() {
       return { tasks: sortTasks(tasks).filter(own), error, fetchedAt: now() };
     },
@@ -231,6 +245,7 @@ export function createScheduledClientState({ fetchState, postSchedule, cancelSch
         return this.snapshot();
       }
       error = null;
+      if (s && s.settings && typeof s.settings === 'object') settings = { ...s.settings };
       const server = (s?.tasks ?? []).filter(own);
       // FIX 4: keep freshly POSTed tasks whose id the (possibly stale) server
       // snapshot does not know yet; the server list stays authoritative for

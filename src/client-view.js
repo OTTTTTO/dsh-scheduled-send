@@ -327,6 +327,31 @@ function createClientPluginBody(React) {
       },
     }, t("common.cancel"));
 
+    // panel switch: deliver even when the conversation has no live agent
+    const wakeOn = core.settings().deliverWithoutLiveAgent === true;
+    const wakeRow = h("label", {
+      key: "wake",
+      title: t("settings.wakeHint"),
+      style: {
+        display: "flex", alignItems: "center", gap: 6, marginBottom: 6,
+        fontSize: 11, opacity: .85, cursor: "pointer", lineHeight: "16px",
+        ...(mobile ? { minHeight: TOUCH_MIN, boxSizing: "border-box" } : {}),
+      },
+    }, [
+      h("input", {
+        key: "cb", type: "checkbox", checked: wakeOn,
+        style: { width: 14, height: 14, margin: 0, accentColor: "#3b82f6", flexShrink: 0 },
+        onChange: (e) => {
+          const next = !!e?.target?.checked;
+          // optimistic: the poll re-reads the host value; a rejection simply
+          // leaves the host value in place on the next refresh
+          core.setSettings({ deliverWithoutLiveAgent: next }).catch(() => {});
+          setTick((n) => n + 1);
+        },
+      }),
+      h("span", { key: "l" }, t("settings.wake")),
+    ]);
+
     const footer = open
       ? h("div", {
           key: "panel", "data-plugin": "dsh-scheduled-send-sidebar-panel",
@@ -352,6 +377,7 @@ function createClientPluginBody(React) {
               style: { cursor: "pointer", marginLeft: "auto", border: "none", background: "transparent", color: "inherit", fontSize: 14, lineHeight: 1 },
             }, "✕"),
           ]),
+          wakeRow,
           err
             ? h("div", {
                 key: "err",
@@ -415,6 +441,7 @@ function createClientPluginBody(React) {
   /** Client plugin body. Returns the cordis plugin ({inject, apply}). */
   return function buildPlugin({ stateRoutePath, fetchImpl }) {
     const schedulePath = stateRoutePath.replace(/\/state$/, "/schedule");
+    const configPath = stateRoutePath.replace(/\/state$/, "/config");
     const doFetch = fetchImpl || ((...a) => fetch(...a));
 
     let currentSessionId = null;
@@ -438,6 +465,15 @@ function createClientPluginBody(React) {
         return res.json();
       },
       cancelSchedule: doCancel,
+      postSettings: async (patch) => {
+        const res = await doFetch(configPath, {
+          method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify(patch),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || ("HTTP " + res.status));
+        return body.settings || {};
+      },
     });
     panelCore.setSession(null);
 

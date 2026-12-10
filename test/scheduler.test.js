@@ -103,6 +103,31 @@ test('NO_LIVE_AGENT keeps the ORIGINAL due time (resend on session recovery)', a
   await sched.dispose();
 });
 
+test('NO_LIVE_AGENT polls on an interval instead of spinning at zero delay', async () => {
+  const dir = await mkdtemp();
+  const clock = fakeClock();
+  let attempts = 0;
+  const sched = await createScheduler({
+    dataDir: dir, clock, timers: manualTimers(), noAgentRetryMs: 5_000,
+    deliver: async () => { attempts++; const e = new Error('no live'); e.code = 'NO_LIVE_AGENT'; throw e; },
+  });
+  await sched.schedule({ content: 'ping', sendAt: 5_000, conversationId: 's' });
+  clock.advance(6_000); // now = 1_006_000, task overdue
+  await sched.tick();
+  assert.equal(attempts, 1);
+  assert.equal(sched.list()[0].retryAt, 1_011_000, 'next poll armed 5s ahead');
+
+  // an immediate second tick must NOT re-deliver (this is the hot-loop bug)
+  await sched.tick();
+  assert.equal(attempts, 1, 'no retry before the poll interval elapses');
+
+  clock.advance(5_000);
+  await sched.tick();
+  assert.equal(attempts, 2, 'poll fires once the interval passed');
+  assert.equal(sched.list()[0].sendAt, 5_000, 'due time still the original one');
+  await sched.dispose();
+});
+
 test('other errors re-queue with bounded backoff', async () => {
   const dir = await mkdtemp();
   const clock = fakeClock(0);

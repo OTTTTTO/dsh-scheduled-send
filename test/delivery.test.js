@@ -115,3 +115,51 @@ test('busy agent (runMaintenance throws) propagates so the scheduler retries', a
   const deliver = createFollowupDelivery({ tracking });
   await assert.rejects(() => deliver({ id: 't1', content: 'x', conversationId: 'sess-1' }), /busy/);
 });
+
+// --- deliver without a live agent (opt-in wake hook) --------------------------
+test('resolveAgent wakes a cold conversation and the message lands there', async () => {
+  const ctx = mkCtx();
+  const tracking = installAgentTracking(ctx);
+  const woken = mkAgent('sess-cold');
+  const asked = [];
+  const deliver = createFollowupDelivery({
+    tracking,
+    resolveAgent: async (item) => { asked.push(item.conversationId); ctx.emit('agent/created', { agent: woken }); return woken; },
+  });
+  assert.equal(await deliver({ id: 't1', content: 'поздравляю', conversationId: 'sess-cold' }), true);
+  assert.deepEqual(asked, ['sess-cold'], 'wake hook asked for exactly the task conversation');
+  assert.equal(woken.messages.length, 1);
+  assert.equal(woken.messages[0].content[0].text, 'поздравляю');
+  assert.equal(woken.messages[0].role, 'user', 'still a normal user bubble');
+});
+
+test('resolveAgent is not consulted while the conversation has a live agent', async () => {
+  const ctx = mkCtx();
+  const tracking = installAgentTracking(ctx);
+  const agent = mkAgent('sess-1');
+  ctx.emit('agent/created', { agent });
+  let asked = 0;
+  const deliver = createFollowupDelivery({ tracking, resolveAgent: async () => { asked++; return agent; } });
+  await deliver({ id: 't1', content: 'x', conversationId: 'sess-1' });
+  assert.equal(asked, 0, 'no needless resume');
+});
+
+test('a wake that returns nothing keeps the NO_LIVE_AGENT path (poll)', async () => {
+  const ctx = mkCtx();
+  const tracking = installAgentTracking(ctx);
+  const deliver = createFollowupDelivery({ tracking, resolveAgent: async () => null });
+  await assert.rejects(
+    () => deliver({ id: 't1', content: 'x', conversationId: 'sess-gone' }),
+    (err) => err.code === 'NO_LIVE_AGENT',
+  );
+});
+
+test('a failing wake reports WAKE_FAILED (backoff) instead of NO_LIVE_AGENT (poll)', async () => {
+  const ctx = mkCtx();
+  const tracking = installAgentTracking(ctx);
+  const deliver = createFollowupDelivery({ tracking, resolveAgent: async () => { throw new Error('writer held'); } });
+  await assert.rejects(
+    () => deliver({ id: 't1', content: 'x', conversationId: 'sess-1' }),
+    (err) => err.code === 'WAKE_FAILED' && /writer held/.test(err.message) && err.cause instanceof Error,
+  );
+});
