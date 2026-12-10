@@ -175,6 +175,40 @@ test('WAKE_UNAVAILABLE (host services not wired yet) polls like a missing agent'
   await sched.dispose();
 });
 
+test('cancel during an in-flight delivery answers true and drops the task (no retry, no injection)', async () => {
+  const dir = await mkdtemp();
+  const clock = fakeClock();
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const sched = await createScheduler({
+    dataDir: dir, clock, timers: manualTimers(),
+    deliver: async (item, hooks) => {
+      markStarted();           // the scheduler has claimed the item by now
+      await gate;              // a wake / idle wait takes time
+      if (hooks?.isCancelled?.()) {
+        const err = new Error('任务已取消');
+        err.code = 'CANCELLED';
+        throw err;
+      }
+      throw new Error('must not reach delivery');
+    },
+  });
+  const item = await sched.schedule({ content: 'cancel me', sendAt: 5_000, conversationId: 's' });
+  clock.advance(6_000);
+  const tick = sched.tick();  // delivery claimed the task, awaiting the gate
+  await started;
+
+  assert.equal(await sched.cancel(item.id), true, 'cancel answers true for an in-flight task');
+
+  release();
+  await tick;
+  assert.equal(sched.list().length, 0, 'task dropped instead of re-queued');
+  assert.equal(JSON.parse(await fs.readFile(`${dir}/tasks.json`, 'utf8')).items.length, 0, 'queue file stays empty');
+  await sched.dispose();
+});
+
 test('schedule validates content and sendAt', async () => {
   const dir = await mkdtemp();
   const sched = await createScheduler({ dataDir: dir, clock: fakeClock(), timers: manualTimers(), deliver: async () => {} });

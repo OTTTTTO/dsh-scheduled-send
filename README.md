@@ -8,7 +8,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@ottttto/dsh-scheduled-send)](https://www.npmjs.com/package/@ottttto/dsh-scheduled-send)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/OTTTTTO/dsh-scheduled-send)](https://github.com/OTTTTTO/dsh-scheduled-send/stargazers)
-[![tests](https://img.shields.io/badge/tests-83%2F83%20green-brightgreen)](#%EF%B8%8F-开发)
+[![tests](https://img.shields.io/badge/tests-87%2F87%20green-brightgreen)](#%EF%B8%8F-开发)
 
 <br />
 
@@ -130,8 +130,12 @@ v0.5.0 起插件提供一个开关：**侧边栏「定时任务」面板 → 「
 - 唤醒会**启动一次模型回合**并消耗 token，所以默认关闭，由你决定；
 - 唤醒失败（会话已删、写入句柄被占）按退避重试（1→2→4→5 分钟上限），不会死循环；
 - 关闭时行为与旧版一致：任务保留、按 5 秒间隔轮询，等你打开会话后立即补发。
+- **取消是可信的**：如果取消正好落在投递过程中（例如正在唤醒会话或等待会话空闲），任务会被标记为已取消，消息在真正插入前被丢弃，`DELETE` 此时返回 200 而不是 404；
+- **不会出现"幽灵实例"**：如果热重载时新实例拿不到 HTTP 路由（旧实例还占着同一个路径），新实例会立即停掉自己的调度器并让激活失败，而不是在旧实例背后偷偷再投递一次。
 
 Delivery by default needs a **live agent** for the target conversation, and an idle session's agent is unloaded by the host — which is why a scheduled message can sit in the queue. The switch above (sidebar *Scheduled sends* panel, off by default) makes the plugin resume the conversation through the host `ctx.agents` service first and deliver into it. It starts a model turn, so it stays opt-in. The state is persisted in `<dataDir>/config.json` and can also be defaulted from the bundle row's `config`.
+
+Two related guarantees: **cancel is honoured even mid-delivery** (the task is flagged and the message is dropped before injection, and `DELETE` answers 200 instead of 404), and a hot reload that cannot take over the plugin's HTTP routes stops its own scheduler and fails activation instead of delivering behind the running instance's back.
 
 ## 🧠 工作原理
 
@@ -154,7 +158,7 @@ Delivery by default needs a **live agent** for the target conversation, and an i
 
 ```bash
 npm install
-npm test            # 83 项测试全绿（node --test，红绿 TDD 全程）
+npm test            # 87 项测试全绿（node --test，红绿 TDD 全程）
 npm run build       # 重建客户端 bundle（改 src/client-*.js 后必须执行）
 ```
 

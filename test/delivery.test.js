@@ -176,3 +176,33 @@ test('a wake without host services yet keeps WAKE_UNAVAILABLE (poll, not backoff
     (err) => err.code === 'WAKE_UNAVAILABLE',
   );
 });
+
+// --- cancel racing an in-flight delivery --------------------------------------
+test('isCancelled aborts before injection: the message never reaches the agent', async () => {
+  const ctx = mkCtx();
+  const tracking = installAgentTracking(ctx);
+  const agent = mkAgent('sess-1');
+  ctx.emit('agent/created', { agent });
+  const deliver = createFollowupDelivery({ tracking });
+  await assert.rejects(
+    () => deliver({ id: 't1', content: 'x', conversationId: 'sess-1' }, { isCancelled: () => true }),
+    (err) => err.code === 'CANCELLED',
+  );
+  assert.equal(agent.messages.length, 0, 'nothing injected');
+});
+
+test('isCancelled is re-checked after a slow wake (cancel while the session resumes)', async () => {
+  const ctx = mkCtx();
+  const tracking = installAgentTracking(ctx);
+  const woken = mkAgent('sess-cold');
+  let cancelled = false;
+  const deliver = createFollowupDelivery({
+    tracking,
+    resolveAgent: async () => { cancelled = true; return woken; }, // cancel lands during the resume
+  });
+  await assert.rejects(
+    () => deliver({ id: 't1', content: 'x', conversationId: 'sess-cold' }, { isCancelled: () => cancelled }),
+    (err) => err.code === 'CANCELLED',
+  );
+  assert.equal(woken.messages.length, 0, 'woken session got no message');
+});

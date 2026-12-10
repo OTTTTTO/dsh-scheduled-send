@@ -48,6 +48,12 @@ export async function createScheduler({ dataDir, clock = { now: () => Date.now()
 
   let seq = queue.reduce((m, it) => Math.max(m, Number(String(it.id).split('-')[1]) || 0), 0);
   let armed = null; // { timerId }
+  // A delivery already claimed its item (removed from `queue`), so a cancel at
+  // that moment cannot delete it — it must mark the item instead. `inFlight`
+  // lets cancel() answer "cancelled" and `cancelled` makes the delivery drop
+  // the message before it is injected.
+  const inFlight = new Set();
+  const cancelled = new Set();
 
   const persist = async () => {
     await fs.writeFile(path, JSON.stringify({ items: queue }, null, 2) + '\n', 'utf8');
@@ -68,9 +74,23 @@ export async function createScheduler({ dataDir, clock = { now: () => Date.now()
     const due = queue.filter((it) => effectiveAt(it) <= now).sort((a, b) => a.sendAt - b.sendAt);
     for (const item of due) {
       queue = queue.filter((it) => it.id !== item.id); // remove first; re-queue on failure
+      inFlight.add(item.id);
+      const isCancelled = () => cancelled.has(item.id);
       try {
-        await deliver(item);
+        await deliver(item, { isCancelled });
+        if (isCancelled()) {
+          // cancelled while the delivery was settling: the message must not be
+          // retried, and the caller sees the task gone
+          cancelled.delete(item.id);
+        }
       } catch (err) {
+        if (err && err.code === 'CANCELLED' || isCancelled()) {
+          // the user cancelled while this attempt was in progress — drop it
+          // for good instead of re-queueing
+          cancelled.delete(item.id);
+          inFlight.delete(item.id);
+          continue;
+        }
         item.attempts = (item.attempts || 0) + 1;
         item.lastError = String(err && err.message);
         if (err && (err.code === 'NO_LIVE_AGENT' || err.code === 'WAKE_UNAVAILABLE')) {
@@ -85,6 +105,8 @@ export async function createScheduler({ dataDir, clock = { now: () => Date.now()
           item.retryAt = 0;
         }
         queue.push(item);
+      } finally {
+        inFlight.delete(item.id);
       }
     }
     if (due.length) await persist().catch(() => {});
@@ -129,13 +151,22 @@ export async function createScheduler({ dataDir, clock = { now: () => Date.now()
       arm();
       return item;
     },
-    /** Cancel a pending task before it fires. Returns true when removed. */
+    /**
+     * Cancel a pending task before it fires — or one whose delivery is already
+     * in progress. Returns true when the task was queued or is being delivered
+     * (the delivery then drops the message before injecting it).
+     */
     async cancel(id) {
       const before = queue.length;
       queue = queue.filter((it) => it.id !== id);
       if (queue.length !== before) {
         await persist();
         arm();
+        return true;
+      }
+      if (inFlight.has(id)) {
+        // claimed but not injected yet: flag it so the delivery aborts
+        cancelled.add(id);
         return true;
       }
       return false;

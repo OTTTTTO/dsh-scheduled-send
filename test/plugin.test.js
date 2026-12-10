@@ -19,6 +19,7 @@ function manualTimers() {
     setTimeoutAt: (fn) => { const id = ++seq; jobs.set(id, fn); return id; },
     clearTimeout: (id) => jobs.delete(id),
     async runAll() { for (const fn of [...jobs.values()]) await fn(); jobs.clear(); },
+    get size() { return jobs.size; },
   };
 }
 
@@ -183,6 +184,29 @@ test('end-to-end: setting off → a cold conversation is NOT woken and the task 
   const state = ctx.__provided_scheduledSend.scheduler.list();
   assert.equal(state.length, 1, 'task still queued');
   assert.ok(state[0].lastError, 'failure recorded for the panel');
+});
+
+test('a route conflict aborts activation and leaves no armed scheduler (no zombie delivery)', async () => {
+  const dir = await mkdtemp();
+  const timers = manualTimers();
+  const clock = { now: () => 6_000 }; // the seeded task is already overdue
+  const messages = [];
+  const agent = { id: 'sess-1', followup: (m) => messages.push(m), runMaintenance: async (fn) => fn() };
+  await fs.writeFile(`${dir}/tasks.json`, JSON.stringify({
+    items: [{ id: 'task-1-5000', content: 'zombie', sendAt: 5_000, conversationId: 'sess-1' }],
+  }), 'utf8');
+
+  const ctx = fakeCtx();
+  ctx.webServer.register = () => { throw new Error('webserver: duplicate exact route "/plugin-data/dsh-scheduled-send/state"'); };
+
+  await assert.rejects(
+    () => apply(ctx, { dataDir: dir, clock, timers }, { trackAgents: () => ({ live: () => [agent], dispose: () => {} }) }),
+    /duplicate exact route/,
+    'activation fails instead of running a second scheduler',
+  );
+  assert.equal(timers.size, 0, 'armed timer cleared before the failure surfaced');
+  await timers.runAll();
+  assert.equal(messages.length, 0, 'no delivery behind the live instance\'s back');
 });
 
 test('REMOVED model switch: old tasks.json with a model field is restored and delivered normally', async () => {

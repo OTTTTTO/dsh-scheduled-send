@@ -92,7 +92,20 @@ export function createFollowupDelivery({
   pluginName = PLUGIN_NAME,
   resolveAgent = null,
 } = {}) {
-  return async function deliver(item) {
+  return async function deliver(item, hooks = {}) {
+    const isCancelled = typeof hooks?.isCancelled === 'function' ? hooks.isCancelled : null;
+    // A cancel can land while this attempt waits (waking a session and waiting
+    // for it to idle both take time), so it is re-checked at every point where
+    // the message would still be droppable.
+    const abortIfCancelled = () => {
+      if (isCancelled && isCancelled()) {
+        const err = new Error('任务已取消');
+        err.code = 'CANCELLED';
+        throw err;
+      }
+    };
+
+    abortIfCancelled();
     const live = tracking.live();
     // bind to the task's conversation (agent.id === conversationId): a task
     // bound to a conversation NEVER falls through to another live session
@@ -108,11 +121,13 @@ export function createFollowupDelivery({
         // race): the scheduler polls for it like a missing agent. Any other
         // wake failure backs off.
         if (err && err.code === 'WAKE_UNAVAILABLE') throw err;
+        if (err && err.code === 'CANCELLED') throw err;
         const wrapped = new Error(`无法唤醒会话代理：${String(err?.message || err)}`);
         wrapped.code = 'WAKE_FAILED';
         wrapped.cause = err;
         throw wrapped;
       }
+      abortIfCancelled();
     }
     if (!agent) throw noLiveAgentError();
     const message = createUserMessage({
@@ -122,6 +137,7 @@ export function createFollowupDelivery({
     // runMaintenance throws when the agent is mid-turn (busy) — the throw
     // propagates so the scheduler re-queues with backoff.
     await agent.runMaintenance(async () => {
+      abortIfCancelled();
       agent.followup(message);
       return true;
     });

@@ -163,6 +163,14 @@ export async function apply(ctx, config = {}, deps = {}) {
   });
   cache.agentTracking = tracking;
 
+  // Cleanup is registered before anything that can fail, so a half-applied
+  // plugin never leaves an armed scheduler behind.
+  ctx.on?.('dispose', () => {
+    cache.scheduler?.dispose?.();
+    tracking.dispose?.();
+    cache.disposeRoutes?.();
+  });
+
   // cordis Context is a proxy: arbitrary properties must be registered as
   // services via ctx.provide() — a bare `ctx.scheduledSend = cache` throws
   // "cannot set property without provide" at plugin load time.
@@ -170,16 +178,22 @@ export async function apply(ctx, config = {}, deps = {}) {
   else ctx.scheduledSend = cache; // test/plain-object contexts
 
   if (ctx.webServer?.register) {
-    cache.disposeRoutes = registerScheduledSendRoutes(ctx.webServer, cache);
+    try {
+      cache.disposeRoutes = registerScheduledSendRoutes(ctx.webServer, cache);
+    } catch (err) {
+      // Another instance of this plugin still owns the paths (a hot reload that
+      // could not take over from the running copy reports "duplicate exact
+      // route"). Refuse to run a second scheduler for the same conversations:
+      // stop it and fail the activation instead of delivering behind the live
+      // instance's back.
+      cache.scheduler?.dispose?.();
+      tracking.dispose?.();
+      ctx.logger?.warn?.(`[dsh-scheduled-send] 路由注册失败，本实例不启用：${String(err?.message || err)}`);
+      throw err;
+    }
   } else {
     ctx.logger?.warn?.('[dsh-scheduled-send] webServer 不可用，客户端路由未注册');
   }
-
-  ctx.on?.('dispose', () => {
-    cache.scheduler?.dispose?.();
-    tracking.dispose?.();
-    cache.disposeRoutes?.();
-  });
 
   // cordis treats apply()'s return value as an effect disposer: a plain
   // object here throws "TypeError: Invalid effect" at boot. Cleanup is
