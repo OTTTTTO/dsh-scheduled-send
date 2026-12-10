@@ -38,13 +38,14 @@
 
 插件界面文案跟随 DSH 的界面语言（Settings → General → Language）：
 
-- 内置 **中文（zh）** 与 **英文（en）** 两套文案，经 DSH 语言服务（`ctx.locale.register`）注册，切换语言即时生效，无需刷新；
-- **非中文界面一律显示英文**：DSH 的词典回退链终点是 `en`，俄语 / 日语 / 法语 / 西语等没有本插件词典的语言都回落到英文；没有语言服务时（例如在测试环境里直接渲染 bundle）同样使用内置英文；
+- 内置 **中文（zh）**、**英文（en）**、**俄文（ru）** 三套文案，经 DSH 语言服务注册（`ctx.locale.register(NS, { zh, en })` + 逐语言的 `register(NS, 'ru', ru)`），切换语言即时生效，无需刷新；
+- **其余语言一律显示英文**：DSH 的词典回退链终点是 `en`，日语 / 法语 / 西语 / 德语 / 葡语等没有本插件词典的语言都回落到英文；没有语言服务时（例如在测试环境里直接渲染 bundle）同样使用内置英文；
+- 中文与其他语言互不兜底——中文界面不会被英文覆盖，非中文界面也不会看到中文；
 - 只有文案被翻译——到点投递的消息正文是你自己写的内容，原样发送，不会被改写。
 
-The plugin UI follows the DSH language setting. Chinese and English dictionaries are registered with the DSH locale service (`ctx.locale.register(NS, { zh, en })`), and every slot entry declares `locale: NS`, so the renderer hands each surface the framework `t()` seat. DSH ends a language's fallback chain at `en`, so **any language without its own dictionary reads English** — never Chinese. Switching the DSH language re-renders the composer button, the in-conversation dock and the sidebar panel live. Without a locale seat (tests, exotic compositions) the built-in English copy applies. Message bodies you schedule are sent verbatim and never translated.
+The plugin UI follows the DSH language setting. Chinese, English and Russian dictionaries are registered with the DSH locale service (`ctx.locale.register(NS, { zh, en })` for the baseline pair, then a per-locale `ctx.locale.register(NS, 'ru', ru)`), and every slot entry declares `locale: NS`, so the renderer hands each surface the framework `t()` seat. DSH ends a language's fallback chain at `en`, so **any language without its own dictionary reads English** — never Chinese. Switching the DSH language re-renders the composer button, the in-conversation dock and the sidebar panel live. Without a locale seat (tests, exotic compositions) the built-in English copy applies. Message bodies you schedule are sent verbatim and never translated.
 
-> 本仓库是 [OTTTTTO/dsh-scheduled-send](https://github.com/OTTTTTO/dsh-scheduled-send) 的 fork，改动集中在「非中文默认英文」的本地化（zh/en 词典、语言服务注册、英文显示元数据）以及让测试在 Windows 上跑通。
+> 本仓库是 [OTTTTTO/dsh-scheduled-send](https://github.com/OTTTTTO/dsh-scheduled-send) 的 fork，改动集中在本地化（zh/en/ru 词典、语言服务注册、英文显示元数据）以及让测试在 Windows 上跑通。
 
 ## ✨ 功能一览
 

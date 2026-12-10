@@ -472,12 +472,14 @@ function createClientPluginBody(React) {
     // t() seat every surface translates through.
     const inject = ["slots", "sessions", "locale"];
     function apply(ctx) {
-      // UI copy: zh + en dictionaries on the DSH locale service. DSH resolves a
-      // language's fallback chain and ends it at en, so any non-Chinese UI
-      // language reads the English copy; a switch re-renders the slots live.
+      // UI copy: zh + en dictionaries on the DSH locale service, plus Russian as
+      // its own per-locale registration. DSH resolves a language's fallback
+      // chain and ends it at en, so any language without a dictionary here reads
+      // the English copy; a switch re-renders the slots live.
       try {
         if (typeof ctx.effect === "function" && ctx.locale && typeof ctx.locale.register === "function") {
           ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-scheduled-send: dictionaries");
+          ctx.effect(() => ctx.locale.register(NS, "ru", ru), "dsh-scheduled-send: russian dictionary");
         }
       } catch (err) {
         // Locale service unavailable in this composition — the built-in English

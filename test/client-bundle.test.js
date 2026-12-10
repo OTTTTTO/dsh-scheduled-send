@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { zh, en } from '../src/locales.js';
+import { zh, en, ru } from '../src/locales.js';
 
 const STATE = '/plugin-data/dsh-scheduled-send/state';
 
@@ -490,17 +490,23 @@ test('sidebar: empty state is friendly; mobile panel spans the viewport', async 
 });
 
 // --- i18n: DSH locale service bridge ------------------------------------------
-test('i18n: zh+en dictionaries register on the locale service; every slot entry binds its namespace', () => {
+test('i18n: zh+en baseline plus an ru dictionary register on the locale service; every slot entry binds its namespace', () => {
   const mod = loadBundle(dumbReact);
   const captured = applySlots(mod);
   for (const effect of captured.effects) effect.fn();
 
-  assert.equal(captured.localeRegistrations.length, 1, 'one register() call for the plugin namespace');
+  assert.equal(captured.localeRegistrations.length, 2, 'one baseline pair + one per-locale Russian registration');
   const [ns, dicts] = captured.localeRegistrations[0];
   assert.equal(ns, 'dsh-scheduled-send');
   assert.deepEqual(Object.keys(dicts).sort(), ['en', 'zh'], 'both baseline locales are registered');
   assert.deepEqual(Object.keys(dicts.zh).sort(), Object.keys(dicts.en).sort(), 'zh and en cover the same keys');
   assert.deepEqual(Object.keys(dicts.en).sort(), Object.keys(en).sort(), 'the registered en copy is the shipped one');
+
+  const [ruNs, ruLang, ruDict] = captured.localeRegistrations[1];
+  assert.equal(ruNs, 'dsh-scheduled-send');
+  assert.equal(ruLang, 'ru', 'Russian registers one locale at a time');
+  assert.deepEqual(Object.keys(ruDict).sort(), Object.keys(dicts.en).sort(), 'ru covers every key');
+  assert.deepEqual(Object.keys(ru).sort(), Object.keys(en).sort(), 'the registered ru copy is the shipped one');
 
   // without `locale` on the entry the renderer never injects the t() seat
   for (const slot of [captured.right, captured.dock, captured.sidebar]) {
@@ -508,7 +514,7 @@ test('i18n: zh+en dictionaries register on the locale service; every slot entry 
   }
 });
 
-test('i18n: the composer button reads English by default and Chinese through the seat', () => {
+test('i18n: the composer button reads English by default, Chinese and Russian through the seat', () => {
   const react = makeInteractiveReact();
   const mod = loadBundle(react);
   const captured = applySlots(mod);
@@ -522,5 +528,9 @@ test('i18n: the composer button reads English by default and Chinese through the
   react.reset();
   const chinese = JSON.stringify(texts(expandFn(captured.right.__comp({ ...base, t: (key) => zh[key] }))));
   assert.match(chinese, /⏰ 定时/, 'the zh seat renders the Chinese dictionary');
+
+  react.reset();
+  const russian = JSON.stringify(texts(expandFn(captured.right.__comp({ ...base, t: (key) => ru[key] }))));
+  assert.match(russian, /⏰ Запланировать/, 'the ru seat renders the Russian dictionary');
 });
 
