@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { zh, en, ru } from '../src/locales.js';
 
 const STATE = '/plugin-data/dsh-scheduled-send/state';
 
@@ -57,8 +58,21 @@ function makeInteractiveReact() {
 }
 
 function applySlots(mod, sessions) {
-  const captured = { right: null, dock: null, sidebar: null, props: null };
+  const captured = { right: null, dock: null, sidebar: null, props: null, localeRegistrations: [], effects: [] };
   const fakeCtx = {
+    // cordis runs effect callbacks eagerly; the harness records them instead so
+    // a test can decide when the locale registration happens.
+    effect: (fn, label) => {
+      captured.effects.push({ fn, label });
+      return () => {};
+    },
+    on: () => {},
+    locale: {
+      register: (...args) => {
+        captured.localeRegistrations.push(args);
+        return () => {};
+      },
+    },
     inject: (names, fn) => fn({
       slots: {
         inject: (name, reg) => {
@@ -103,7 +117,7 @@ function expandFn(node, depth = 0) {
 
 test('bundle: slots wired (input.right + input.dock ONLY — modelDirectories gone), core hits the state route', async () => {
   const mod = loadBundle(dumbReact);
-  assert.deepEqual([...mod.inject].sort(), ['sessions', 'slots'], 'FIX3: modelDirectories gone; 0.3.0 adds sessions for sidebar jumps');
+  assert.deepEqual([...mod.inject].sort(), ['locale', 'sessions', 'slots'], 'FIX3: modelDirectories gone; 0.3.0 adds sessions for sidebar jumps; locale carries the zh/en dictionaries');
   const captured = applySlots(mod);
   assert.equal(captured.right.name, 'conversation.input.right');
   assert.equal(captured.right.id, '@ottttto/dsh-scheduled-send');
@@ -177,7 +191,7 @@ test('bundle: ⏰ flow — popover defaults to now+5min, NO model dropdown, conf
   assert.ok(!JSON.stringify(texts(tree)).includes('切换模型'), 'FIX3: no model-switch label anywhere');
 
   // confirm (no model to pick)
-  const confirm = findAll(tree, (n) => n.type === 'button' && /确认|确定/.test(texts(n).join('')))[0];
+  const confirm = findAll(tree, (n) => n.type === 'button' && /Confirm/i.test(texts(n).join('')))[0];
   assert.ok(confirm, 'confirm button rendered');
   await confirm.props.onClick();
 
@@ -248,10 +262,10 @@ test('bundle FIX2: dock collapse policy — >1 shows ONLY the soonest entry + �
   assert.equal(mono.length, 1, 'only ONE entry visible by default (the soonest)');
   assert.equal((Array.isArray(mono[0].props.children) ? mono[0].props.children[0] : mono[0].props.children), 'a', 'soonest (sendAt-min) entry shown');
   const all = JSON.stringify(texts(tree));
-  assert.match(all, /其余 3 条定时任务/, 'summary row for the remaining 3');
+  assert.match(all, /3 more scheduled/, 'summary row for the remaining 3');
 
   // expand → all 4
-  let toggle = findAll(tree, (n) => n.type === 'button' && /条定时任务/.test(texts(n).join('')))[0];
+  let toggle = findAll(tree, (n) => n.type === 'button' && /scheduled/i.test(texts(n).join('')))[0];
   toggle.props.onClick();
   tree = render();
   mono = findAll(tree, (n) => n.props?.style?.fontFamily === 'monospace');
@@ -260,7 +274,7 @@ test('bundle FIX2: dock collapse policy — >1 shows ONLY the soonest entry + �
   assert.deepEqual(order, ['a', 'b', 'c', 'd'], 'entries in sendAt ascending order');
 
   // collapse again → back to 1 + summary
-  toggle = findAll(tree, (n) => n.type === 'button' && /收起/.test(texts(n).join('')))[0];
+  toggle = findAll(tree, (n) => n.type === 'button' && /Collapse/i.test(texts(n).join('')))[0];
   assert.ok(toggle, 'collapse toggle rendered while expanded');
   toggle.props.onClick();
   tree = render();
@@ -272,16 +286,16 @@ test('bundle FIX2: dock collapse policy — >1 shows ONLY the soonest entry + �
   await core.cancelTask('t1'); await core.cancelTask('t2'); await core.cancelTask('t3');
   tree = render();
   assert.equal(findAll(tree, (n) => n.props?.style?.fontFamily === 'monospace').length, 0, 'single entry stays collapsed under the prior override');
-  assert.match(JSON.stringify(texts(tree)), /1 条定时任务/, 'summary shows the hidden single task');
-  toggle = findAll(tree, (n) => n.type === 'button' && /条定时任务/.test(texts(n).join('')))[0];
+  assert.match(JSON.stringify(texts(tree)), /1 scheduled/, 'summary shows the hidden single task');
+  toggle = findAll(tree, (n) => n.type === 'button' && /scheduled/i.test(texts(n).join('')))[0];
   toggle.props.onClick();
   tree = render();
   assert.equal(findAll(tree, (n) => n.props?.style?.fontFamily === 'monospace').length, 1, 'single entry visible once expanded');
-  toggle = findAll(tree, (n) => n.type === 'button' && /收起/.test(texts(n).join('')))[0];
+  toggle = findAll(tree, (n) => n.type === 'button' && /Collapse/i.test(texts(n).join('')))[0];
   toggle.props.onClick();
   tree = render();
   assert.equal(findAll(tree, (n) => n.props?.style?.fontFamily === 'monospace').length, 0, 'single entry collapsible to nothing');
-  assert.match(JSON.stringify(texts(tree)), /1 条定时任务/);
+  assert.match(JSON.stringify(texts(tree)), /1 scheduled/);
 });
 
 test('bundle FIX5: mobile (≤480px) — dock fully collapsed by default; popover near-full-width; touch targets ≥40px', async () => {
@@ -300,7 +314,7 @@ test('bundle FIX5: mobile (≤480px) — dock fully collapsed by default; popove
   react.reset();
   let tree = expandFn(captured.dock.__comp({ ...captured.props.dock }));
   assert.equal(findAll(tree, (n) => n.props?.style?.fontFamily === 'monospace').length, 0, 'mobile: no entries by default');
-  assert.match(JSON.stringify(texts(tree)), /1 条定时任务/, 'mobile: collapsed summary');
+  assert.match(JSON.stringify(texts(tree)), /1 scheduled/, 'mobile: collapsed summary');
 
   // popover: near-full-width + ≥40px touch targets
   const bprops = { ...captured.props.right, useInput: () => 'x', inputActions: {} };
@@ -311,7 +325,7 @@ test('bundle FIX5: mobile (≤480px) — dock fully collapsed by default; popove
   tree = expandFn(captured.right.__comp(bprops));
   const pop = findAll(tree, (n) => n.type === 'div' && String(n.props?.style?.width || '').includes('100vw'))[0];
   assert.ok(pop, 'mobile: popover width uses ~100vw');
-  const btns = findAll(tree, (n) => n.type === 'button' && /确认|取消/.test(texts(n).join('')));
+  const btns = findAll(tree, (n) => n.type === 'button' && /Confirm|Cancel/i.test(texts(n).join('')));
   assert.ok(btns.length >= 2, 'confirm + cancel buttons present');
   for (const b of btns) assert.ok(Number(b.props.style.minHeight) >= 40, 'touch target ≥40px');
   const input = findAll(tree, (n) => n.type === 'input' && n.props?.type === 'datetime-local')[0];
@@ -336,7 +350,7 @@ test('bundle FIX1: failed state fetch keeps the old list and shows an error line
   react.reset();
   const tree = expandFn(captured.dock.__comp({ ...captured.props.dock }));
   assert.equal(findAll(tree, (n) => n.props?.style?.fontFamily === 'monospace').length, 1, 'old entry still rendered after a failed refresh');
-  assert.match(JSON.stringify(texts(tree)), /加载失败/, 'error surfaced inline');
+  assert.match(JSON.stringify(texts(tree)), /Could not load/i, 'error surfaced inline');
 });
 
 // --- 0.3.0: sidebar「定时任务」panel -------------------------------------------
@@ -375,7 +389,7 @@ test('sidebar: footer action registered; entry shows the ALL-sessions badge; pan
   // initial render: footer entry with badge = 2 (ALL sessions)
   react.reset();
   let tree = expandFn(captured.sidebar.__comp({ wide: true }));
-  const entryBtn = findAll(tree, (n) => n.type === 'button' && /定时任务/.test(texts(n).join('')))[0];
+  const entryBtn = findAll(tree, (n) => n.type === 'button' && /Scheduled sends/i.test(texts(n).join('')))[0];
   assert.ok(entryBtn, 'sidebar entry button rendered');
   react.runEffects(); // mount effect polls the full state
   await new Promise((r) => setTimeout(r, 5));
@@ -414,7 +428,7 @@ test('sidebar: entry click jumps via sessions.open; missing session → 置灰 s
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ now: 0, tasks: allTasks }) });
   react.reset();
   let tree = expandFn(captured.sidebar.__comp({}));
-  const entryBtn = findAll(tree, (n) => n.type === 'button' && /定时任务/.test(texts(n).join('')))[0];
+  const entryBtn = findAll(tree, (n) => n.type === 'button' && /Scheduled sends/i.test(texts(n).join('')))[0];
   entryBtn.props.onClick();
   react.runEffects();
   await new Promise((r) => setTimeout(r, 5));
@@ -431,11 +445,11 @@ test('sidebar: entry click jumps via sessions.open; missing session → 置灰 s
   // missing-session entry: grayed (opacity < 1), labelled 会话不存在, click does NOT navigate, cancel still works
   const orphan = rows.find((r) => r.props['data-task'] === 't2');
   assert.ok(Number(orphan.props.style.opacity) < 1, 'orphan entry grayed');
-  assert.match(JSON.stringify(texts(orphan)), /会话不存在/, 'missing-session label');
+  assert.match(JSON.stringify(texts(orphan)), /Conversation unavailable/i, 'missing-session label');
   const before = sessions.opened.length;
   orphan.props.onClick();
   assert.equal(sessions.opened.length, before, 'orphan click does not navigate');
-  const cancel = findAll(orphan, (n) => n.type === 'button' && /取消/.test(texts(n).join('')))[0];
+  const cancel = findAll(orphan, (n) => n.type === 'button' && /Cancel/i.test(texts(n).join('')))[0];
   assert.ok(cancel, 'cancel button on the orphan entry');
   const del = [];
   globalThis.fetch = async (path, opts = {}) => {
@@ -456,13 +470,13 @@ test('sidebar: empty state is friendly; mobile panel spans the viewport', async 
   react.reset();
   let tree = expandFn(captured.sidebar.__comp({}));
   assert.doesNotMatch(JSON.stringify(texts(tree)), /[0-9]/, 'no numeric badge when zero tasks');
-  const entryBtn = findAll(tree, (n) => n.type === 'button' && /定时任务/.test(texts(n).join('')))[0];
+  const entryBtn = findAll(tree, (n) => n.type === 'button' && /Scheduled sends/i.test(texts(n).join('')))[0];
   entryBtn.props.onClick();
   react.runEffects();
   await new Promise((r) => setTimeout(r, 5));
   react.reset();
   tree = expandFn(captured.sidebar.__comp({}));
-  assert.match(JSON.stringify(texts(tree)), /暂无定时任务/, 'friendly empty state');
+  assert.match(JSON.stringify(texts(tree)), /No scheduled sends/i, 'friendly empty state');
 
   // mobile: panel width ~100vw
   global.window.matchMedia = (q) => ({ matches: String(q).includes('480') });
@@ -474,3 +488,49 @@ test('sidebar: empty state is friendly; mobile panel spans the viewport', async 
   assert.ok(panel, 'mobile: panel width uses ~100vw');
   delete global.window.matchMedia;
 });
+
+// --- i18n: DSH locale service bridge ------------------------------------------
+test('i18n: zh+en baseline plus an ru dictionary register on the locale service; every slot entry binds its namespace', () => {
+  const mod = loadBundle(dumbReact);
+  const captured = applySlots(mod);
+  for (const effect of captured.effects) effect.fn();
+
+  assert.equal(captured.localeRegistrations.length, 2, 'one baseline pair + one per-locale Russian registration');
+  const [ns, dicts] = captured.localeRegistrations[0];
+  assert.equal(ns, 'dsh-scheduled-send');
+  assert.deepEqual(Object.keys(dicts).sort(), ['en', 'zh'], 'both baseline locales are registered');
+  assert.deepEqual(Object.keys(dicts.zh).sort(), Object.keys(dicts.en).sort(), 'zh and en cover the same keys');
+  assert.deepEqual(Object.keys(dicts.en).sort(), Object.keys(en).sort(), 'the registered en copy is the shipped one');
+
+  const [ruNs, ruLang, ruDict] = captured.localeRegistrations[1];
+  assert.equal(ruNs, 'dsh-scheduled-send');
+  assert.equal(ruLang, 'ru', 'Russian registers one locale at a time');
+  assert.deepEqual(Object.keys(ruDict).sort(), Object.keys(dicts.en).sort(), 'ru covers every key');
+  assert.deepEqual(Object.keys(ru).sort(), Object.keys(en).sort(), 'the registered ru copy is the shipped one');
+
+  // without `locale` on the entry the renderer never injects the t() seat
+  for (const slot of [captured.right, captured.dock, captured.sidebar]) {
+    assert.equal(slot.locale, 'dsh-scheduled-send', `${slot.name} declares the locale namespace`);
+  }
+});
+
+test('i18n: the composer button reads English by default, Chinese and Russian through the seat', () => {
+  const react = makeInteractiveReact();
+  const mod = loadBundle(react);
+  const captured = applySlots(mod);
+  const base = { ...captured.props.right, useInput: () => '' };
+
+  react.reset();
+  const english = JSON.stringify(texts(expandFn(captured.right.__comp(base))));
+  assert.match(english, /⏰ Schedule/, 'English is the built-in default (no Chinese for a non-Chinese reader)');
+  assert.doesNotMatch(english, /定时/, 'no Chinese copy without a zh seat');
+
+  react.reset();
+  const chinese = JSON.stringify(texts(expandFn(captured.right.__comp({ ...base, t: (key) => zh[key] }))));
+  assert.match(chinese, /⏰ 定时/, 'the zh seat renders the Chinese dictionary');
+
+  react.reset();
+  const russian = JSON.stringify(texts(expandFn(captured.right.__comp({ ...base, t: (key) => ru[key] }))));
+  assert.match(russian, /⏰ Запланировать/, 'the ru seat renders the Russian dictionary');
+});
+

@@ -1,10 +1,12 @@
 // Red/green TDD: scheduler — persistent task queue for scheduled sending.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { fs } from '../src/deps.js';
 import { createScheduler } from '../src/scheduler.js';
 
-const mkdtemp = async () => await fs.mkdtemp('/tmp/dss-sched-');
+// OS temp dir: '/tmp' does not exist on Windows.
+const mkdtemp = async () => await fs.mkdtemp(tmpdir() + '/dss-sched-');
 
 function manualTimers() {
   const jobs = new Map();

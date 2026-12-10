@@ -5,10 +5,12 @@
 // entries with a model field deliver normally.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { fs } from '../src/deps.js';
 import { apply, inject, name } from '../src/index.js';
 
-const mkdtemp = async () => await fs.mkdtemp('/tmp/dss-plugin-');
+// OS temp dir: '/tmp' does not exist on Windows.
+const mkdtemp = async () => await fs.mkdtemp(tmpdir() + '/dss-plugin-');
 
 function manualTimers() {
   const jobs = new Map();

@@ -2,6 +2,7 @@
 // the host webServer. Display-safe: no secrets. Model-switch routes REMOVED.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { fs } from '../src/deps.js';
 import { registerScheduledSendRoutes, STATE_PATH, SCHEDULE_PATH } from '../src/host-routes.js';
 import { createScheduler } from '../src/scheduler.js';
@@ -30,7 +31,8 @@ const fakeRes = () => {
 };
 const jsonOf = (r) => JSON.parse(r.body);
 
-const mkdtemp = async () => await fs.mkdtemp('/tmp/dss-routes-');
+// OS temp dir: '/tmp' does not exist on Windows.
+const mkdtemp = async () => await fs.mkdtemp(tmpdir() + '/dss-routes-');
 
 async function mkStack(opts = {}) {
   const ws = fakeWebServer();

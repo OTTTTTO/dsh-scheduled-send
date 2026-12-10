@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Scheduled send",
+    "description": "Schedule a composer draft to be sent later. The host delivers it as a normal user bubble into the same conversation, so it fires even with the browser closed. The UI follows your DSH language: Chinese and English are shipped, every other language reads English."
+  }
+}

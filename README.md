@@ -1,6 +1,6 @@
 # dsh-scheduled-send · 定时发送
 
-> **EN**: Scheduled send for DeepSeek Harness (DSH) Web — draft a message in the composer, tap ⏰, and it fires into the bound conversation as a **normal user bubble** at the set time. Runs host-side: close the browser, it still sends. 中文说明如下。
+> **EN**: Scheduled send for DeepSeek Harness (DSH) Web — draft a message in the composer, tap ⏰, and it fires into the bound conversation as a **normal user bubble** at the set time. Runs host-side: close the browser, it still sends. The UI follows your DSH language: Chinese, English and Russian are built in, every other language reads English. 中文说明如下。
 
 <div align="center">
 
@@ -8,7 +8,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@ottttto/dsh-scheduled-send)](https://www.npmjs.com/package/@ottttto/dsh-scheduled-send)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/OTTTTTO/dsh-scheduled-send)](https://github.com/OTTTTTO/dsh-scheduled-send/stargazers)
-[![tests](https://img.shields.io/badge/tests-63%2F63%20green-brightgreen)](#%EF%B8%8F-开发)
+[![tests](https://img.shields.io/badge/tests-67%2F67%20green-brightgreen)](#%EF%B8%8F-开发)
 
 <br />
 
@@ -25,6 +25,7 @@
 ## 📑 目录
 
 - [✨ 功能一览](#-功能一览)
+- [🌐 语言 / Language](#-语言--language)
 - [🚀 安装](#-安装)（含更新 / 源码安装 / 常见问题）
 - [🖼️ 使用演示](#%EF%B8%8F-使用演示)
 - [🧠 工作原理](#-工作原理)
@@ -32,6 +33,17 @@
 - [⚠️ 已知限制](#%EF%B8%8F-已知限制)
 - [🛠️ 开发](#%EF%B8%8F-开发)
 - [⭐ Star History](#-star-history)
+
+## 🌐 语言 / Language
+
+插件界面文案跟随 DSH 的界面语言（Settings → General → Language）：
+
+- 内置 **中文（zh）**、**英文（en）**、**俄文（ru）** 三套文案，经 DSH 语言服务注册（`ctx.locale.register(NS, { zh, en })` + 逐语言的 `register(NS, 'ru', ru)`），切换语言即时生效，无需刷新；
+- **其余语言一律显示英文**：DSH 的词典回退链终点是 `en`，日语 / 法语 / 西语 / 德语 / 葡语等没有本插件词典的语言都回落到英文；没有语言服务时（例如在测试环境里直接渲染 bundle）同样使用内置英文；
+- 中文与其他语言互不兜底——中文界面不会被英文覆盖，非中文界面也不会看到中文；
+- 只有文案被翻译——到点投递的消息正文是你自己写的内容，原样发送，不会被改写。
+
+The plugin UI follows the DSH language setting. Chinese, English and Russian dictionaries are registered with the DSH locale service (`ctx.locale.register(NS, { zh, en })` for the baseline pair, then a per-locale `ctx.locale.register(NS, 'ru', ru)`), and every slot entry declares `locale: NS`, so the renderer hands each surface the framework `t()` seat. DSH ends a language's fallback chain at `en`, so **any language without its own dictionary reads English** — never Chinese. Switching the DSH language re-renders the composer button, the in-conversation dock and the sidebar panel live. Without a locale seat (tests, exotic compositions) the built-in English copy applies. Message bodies you schedule are sent verbatim and never translated.
 
 ## ✨ 功能一览
 
@@ -69,7 +81,8 @@ dsh plugin --profile web add @ottttto/dsh-scheduled-send@0.3.9     # 锁定版�
 
 ```bash
 git clone https://github.com/OTTTTTO/dsh-scheduled-send.git
-dsh plugin --profile web add /path/to/dsh-scheduled-send   # 本地路径安装
+dsh plugin --profile web add /path/to/dsh-scheduled-send            # 本地路径安装
+cd /path/to/dsh-scheduled-send && node scripts/build-client.mjs     # 改过 src/client-* 后重建 bundle
 ```
 
 </details>

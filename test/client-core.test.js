@@ -1,13 +1,19 @@
 // Red/green TDD: client core — pure logic testable in Node (sorting, collapse,
 // immediate server-authoritative enqueue after POST, session-switch refresh,
-// mobile detection, cancel).
+// mobile detection, cancel). UI copy is localized: without a locale seat the
+// built-in English dictionary applies (non-Chinese readers never see Chinese),
+// and `t` resolves the active DSH language when a slot provides it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   sortTasks, collapseState, formatLocalTime, formatCountdown,
   createScheduledClientState, defaultSendAt, isMobileViewport,
-  summarizeContent, annotateSessions,
+  summarizeContent, annotateSessions, translate,
 } from '../src/client-core.js';
+import { zh, en, fillTemplate } from '../src/locales.js';
+
+/** Locale seat stub backed by the Chinese dictionary. */
+const zhT = (key) => zh[key];
 
 test('sortTasks orders by sendAt ascending', () => {
   const tasks = [
@@ -17,7 +23,7 @@ test('sortTasks orders by sendAt ascending', () => {
   assert.deepEqual(sortTasks(null), []);
 });
 
-test('collapseState: 0/1 entries default expanded; >1 default shows ONLY the soonest entry + 「其余 N 条定时任务 ⌄」', () => {
+test('collapseState: 0/1 entries default expanded; >1 default shows ONLY the soonest entry + English "N more scheduled ⌄"', () => {
   assert.deepEqual(
     collapseState([]),
     { display: 'expanded', visibleCount: 0, hiddenCount: 0, summary: null, collapsed: false },
@@ -25,40 +31,49 @@ test('collapseState: 0/1 entries default expanded; >1 default shows ONLY the soo
   const one = collapseState([{ id: 1 }]);
   assert.equal(one.display, 'expanded');
   assert.equal(one.visibleCount, 1);
-  assert.equal(one.summary, '收起 ⌃', 'single entry still manually collapsible');
+  assert.equal(one.summary, 'Collapse ⌃', 'single entry still manually collapsible');
   const two = collapseState([{ id: 1 }, { id: 2 }]);
   assert.equal(two.display, 'one', '>1 entries default to one-visible');
   assert.equal(two.visibleCount, 1);
   assert.equal(two.hiddenCount, 1);
-  assert.equal(two.summary, '其余 1 条定时任务 ⌄');
+  assert.equal(two.summary, '1 more scheduled ⌄');
   const four = collapseState([{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]);
   assert.equal(four.display, 'one');
-  assert.equal(four.summary, '其余 3 条定时任务 ⌄');
+  assert.equal(four.summary, '3 more scheduled ⌄');
+});
+
+test('collapseState: the locale seat switches the summary copy (zh)', () => {
+  const zhFour = collapseState([{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }], { t: zhT });
+  assert.equal(zhFour.summary, '其余 3 条定时任务 ⌄');
+  const zhCollapsed = collapseState([{ id: 1 }], { user: 'collapsed', t: zhT });
+  assert.equal(zhCollapsed.summary, '1 条定时任务 ⌄');
+  const zhExpanded = collapseState([{ id: 1 }], { t: zhT });
+  assert.equal(zhExpanded.summary, '收起 ⌃');
 });
 
 test('collapseState: manual expand shows all; manual collapse works for ANY count including 1', () => {
   const expanded = collapseState([{ id: 1 }, { id: 2 }, { id: 3 }], { user: 'expanded' });
   assert.equal(expanded.display, 'expanded');
   assert.equal(expanded.visibleCount, 3);
-  assert.equal(expanded.summary, '收起 ⌃');
+  assert.equal(expanded.summary, 'Collapse ⌃');
   const collapsedTwo = collapseState([{ id: 1 }, { id: 2 }], { user: 'collapsed' });
   assert.equal(collapsedTwo.display, 'one', '>1 entries collapse back to 1 + rest-summary');
   assert.equal(collapsedTwo.visibleCount, 1);
-  assert.equal(collapsedTwo.summary, '其余 1 条定时任务 ⌄');
+  assert.equal(collapsedTwo.summary, '1 more scheduled ⌄');
   const oneCollapsed = collapseState([{ id: 1 }], { user: 'collapsed' });
   assert.equal(oneCollapsed.display, 'summary', 'a single entry can be collapsed entirely');
   assert.equal(oneCollapsed.visibleCount, 0);
-  assert.equal(oneCollapsed.summary, '1 条定时任务 ⌄');
+  assert.equal(oneCollapsed.summary, '1 scheduled ⌄');
 });
 
 test('collapseState: mobile defaults to fully collapsed (summary only) even for 1 entry', () => {
   const m1 = collapseState([{ id: 1 }], { mobile: true });
   assert.equal(m1.display, 'summary');
   assert.equal(m1.visibleCount, 0);
-  assert.equal(m1.summary, '1 条定时任务 ⌄');
+  assert.equal(m1.summary, '1 scheduled ⌄');
   const m3 = collapseState([{ id: 1 }, { id: 2 }, { id: 3 }], { mobile: true });
   assert.equal(m3.display, 'summary');
-  assert.equal(m3.summary, '3 条定时任务 ⌄');
+  assert.equal(m3.summary, '3 scheduled ⌄');
   // manual expand wins over the mobile default
   const me = collapseState([{ id: 1 }], { mobile: true, user: 'expanded' });
   assert.equal(me.display, 'expanded');
@@ -79,12 +94,23 @@ test('formatLocalTime renders local YYYY-MM-DD HH:mm', () => {
   assert.equal(formatLocalTime(d.getTime()), '2026-01-05 07:09');
 });
 
-test('formatCountdown renders remaining time until sendAt', () => {
+test('formatCountdown renders remaining time until sendAt (English default, zh via the seat)', () => {
   const now = 1_000_000;
-  assert.equal(formatCountdown(now + 90_000, now), '1分30秒');
-  assert.equal(formatCountdown(now + 3_600_000, now), '1小时0分');
-  assert.equal(formatCountdown(now + 2 * 86400_000 + 3 * 3600_000, now), '2天3小时');
-  assert.equal(formatCountdown(now - 5, now), '即将发送');
+  assert.equal(formatCountdown(now + 90_000, now), '1m 30s');
+  assert.equal(formatCountdown(now + 3_600_000, now), '1h 0m');
+  assert.equal(formatCountdown(now + 2 * 86400_000 + 3 * 3600_000, now), '2d 3h');
+  assert.equal(formatCountdown(now - 5, now), 'Sending now');
+  assert.equal(formatCountdown(now + 90_000, now, zhT), '1分30秒');
+  assert.equal(formatCountdown(now + 3_600_000, now, zhT), '1小时0分');
+  assert.equal(formatCountdown(now - 5, now, zhT), '即将发送');
+});
+
+test('translate/fillTemplate: named placeholders keep word order; a missing key falls back to English', () => {
+  assert.equal(fillTemplate('{n} more scheduled ⌄', { n: 3 }), '3 more scheduled ⌄');
+  assert.equal(fillTemplate('{shown} of {total}', { shown: 10 }), '10 of {total}', 'unknown placeholder stays literal');
+  assert.equal(translate(null, 'panel.pending', { n: 2 }), en['panel.pending'].replace('{n}', '2'));
+  assert.equal(translate(zhT, 'panel.pending', { n: 2 }), '2 条待发送');
+  assert.equal(translate(() => 'dock.unknown.key', 'dock.unknown.key'), 'dock.unknown.key', 'untranslated key stays as itself');
 });
 
 test('defaultSendAt = now + 5 minutes', () => {
