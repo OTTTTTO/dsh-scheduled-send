@@ -1,6 +1,6 @@
 # dsh-scheduled-send · 定时发送
 
-> **EN**: Scheduled send for DeepSeek Harness (DSH) Web — draft a message in the composer, tap ⏰, and it fires into the bound conversation as a **normal user bubble** at the set time. Runs host-side: close the browser, it still sends. The UI follows your DSH language: Chinese and English are built in, every other language reads English. 中文说明如下。
+> **EN**: Scheduled send for DeepSeek Harness (DSH) Web — draft a message in the composer, tap ⏰, and it fires into the bound conversation as a **normal user bubble** at the set time. Runs host-side: close the browser, it still sends. The UI follows your DSH language: Chinese, English and Russian are built in, every other language reads English. 中文说明如下。
 
 <div align="center">
 
@@ -45,8 +45,6 @@
 
 The plugin UI follows the DSH language setting. Chinese, English and Russian dictionaries are registered with the DSH locale service (`ctx.locale.register(NS, { zh, en })` for the baseline pair, then a per-locale `ctx.locale.register(NS, 'ru', ru)`), and every slot entry declares `locale: NS`, so the renderer hands each surface the framework `t()` seat. DSH ends a language's fallback chain at `en`, so **any language without its own dictionary reads English** — never Chinese. Switching the DSH language re-renders the composer button, the in-conversation dock and the sidebar panel live. Without a locale seat (tests, exotic compositions) the built-in English copy applies. Message bodies you schedule are sent verbatim and never translated.
 
-> 本仓库是 [OTTTTTO/dsh-scheduled-send](https://github.com/OTTTTTO/dsh-scheduled-send) 的 fork，改动集中在本地化（zh/en/ru 词典、语言服务注册、英文显示元数据）以及让测试在 Windows 上跑通。
-
 ## ✨ 功能一览
 
 - **⏰ 输入框定时按钮**：挂在输入框工具行（与发送按钮同行）——正常打字 → 点「⏰ 定时」→ 时间确认浮层（`datetime-local`，默认当前 +5 分钟，可改任意未来时刻）→ 确认后内容转为定时任务、输入框清空、**不立即发送**；支持多行 / Markdown 源码原样保存
@@ -82,7 +80,7 @@ dsh plugin --profile web add @ottttto/dsh-scheduled-send@0.3.9     # 锁定版�
 <summary><b>从源码安装（开发调试）</b></summary>
 
 ```bash
-git clone https://github.com/kesha4/dsh-scheduled-send.git          # fork（本地化）
+git clone https://github.com/OTTTTTO/dsh-scheduled-send.git
 dsh plugin --profile web add /path/to/dsh-scheduled-send            # 本地路径安装
 cd /path/to/dsh-scheduled-send && node scripts/build-client.mjs     # 改过 src/client-* 后重建 bundle
 ```
