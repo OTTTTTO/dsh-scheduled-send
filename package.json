@@ -1,7 +1,7 @@
 {
   "name": "@ottttto/dsh-scheduled-send",
   "version": "0.4.1",
-  "description": "DSH plugin: scheduled sending (вЏ° composer button, dock list of pending tasks, sidebar scheduled-sends panel with cross-session cancel, due-time delivery as a normal user bubble). UI ships Chinese + English; every other DSH language falls back to English.",
+  "description": "DSH plugin: scheduled sending (⏰ composer button, dock list of pending tasks, sidebar scheduled-sends panel with cross-session cancel, due-time delivery as a normal user bubble). UI ships Chinese + English; every other DSH language falls back to English.",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
@@ -29,7 +29,7 @@
     "deepseek-harness",
     "scheduled",
     "timer",
-    "е®љж—¶еЏ‘йЂЃ"
+    "定时发送"
   ],
   "author": "ottttto",
   "license": "MIT",
