@@ -1,6 +1,6 @@
 {
   "name": "@ottttto/dsh-scheduled-send",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "DSH plugin: scheduled sending (⏰ composer button, dock list of pending tasks, sidebar scheduled-sends panel with cross-session cancel, due-time delivery as a normal user bubble, optional wake of an idle conversation). UI ships Chinese + English + Russian; every other DSH language falls back to English.",
   "type": "module",
   "main": "./src/index.js",

@@ -8,7 +8,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@ottttto/dsh-scheduled-send)](https://www.npmjs.com/package/@ottttto/dsh-scheduled-send)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/OTTTTTO/dsh-scheduled-send)](https://github.com/OTTTTTO/dsh-scheduled-send/stargazers)
-[![tests](https://img.shields.io/badge/tests-87%2F87%20green-brightgreen)](#%EF%B8%8F-开发)
+[![tests](https://img.shields.io/badge/tests-88%2F88%20green-brightgreen)](#%EF%B8%8F-开发)
 
 <br />
 
@@ -123,9 +123,10 @@ cd /path/to/dsh-scheduled-send && node scripts/build-client.mjs     # 改过 src
 
 到点投递默认要求目标会话**有一个活跃 agent**。会话空闲后 agent 会被宿主卸载，任务就留在队列里等到会话重新活起来——这正是很多「到点了怎么没发」的原因。
 
-v0.5.0 起插件提供一个开关：**侧边栏「定时任务」面板 → 「无活跃会话时也投递」**（默认关闭）。打开后，到点若没有活跃 agent，插件会先通过宿主 `ctx.agents` 唤醒（resume）该会话，再以正常用户气泡投递。
+v0.5.0 起插件提供一个开关：**侧边栏「定时任务」面板 → 「无活跃会话时也投递」**（默认关闭）。从 v0.5.2 起同一个开关也出现在 **侧边栏 Plugins 页面 → 本插件卡片 → 描述下方的配置区**（`plugins.bundle.config`，即桌面应用里「插件设置」的正规位置）。打开后，到点若没有活跃 agent，插件会先通过宿主 `ctx.agents` 唤醒（resume）该会话，再以正常用户气泡投递。
 
 - 开关状态持久化在 `<dataDir>/config.json`，也可以用插件行的 `config: { deliverWithoutLiveAgent: true }` 设默认值；
+- **两个入口**：侧边栏「定时任务」面板里，以及侧边栏 **Plugins** 页面 → 本插件卡片 → 描述下方的同名开关（`plugins.bundle.config` 槽位，桌面应用里插件的正式设置位置）；
 - 界面文案跟随 DSH 语言（zh / en / ru）；
 - 唤醒会**启动一次模型回合**并消耗 token，所以默认关闭，由你决定；
 - 唤醒失败（会话已删、写入句柄被占）按退避重试（1→2→4→5 分钟上限），不会死循环；
@@ -158,7 +159,7 @@ Two related guarantees: **cancel is honoured even mid-delivery** (the task is fl
 
 ```bash
 npm install
-npm test            # 87 项测试全绿（node --test，红绿 TDD 全程）
+npm test            # 88 项测试全绿（node --test，红绿 TDD 全程）
 npm run build       # 重建客户端 bundle（改 src/client-*.js 后必须执行）
 ```
 

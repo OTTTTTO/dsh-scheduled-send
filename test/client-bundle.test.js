@@ -58,7 +58,7 @@ function makeInteractiveReact() {
 }
 
 function applySlots(mod, sessions) {
-  const captured = { right: null, dock: null, sidebar: null, props: null, localeRegistrations: [], effects: [] };
+  const captured = { right: null, dock: null, sidebar: null, settingsCard: null, props: null, localeRegistrations: [], effects: [] };
   const fakeCtx = {
     // cordis runs effect callbacks eagerly; the harness records them instead so
     // a test can decide when the locale registration happens.
@@ -80,6 +80,7 @@ function applySlots(mod, sessions) {
           if (name === 'conversation.input.right') captured.right = r;
           if (name === 'conversation.input.dock') captured.dock = r;
           if (name === 'sidebar.footer.action') captured.sidebar = r;
+          if (name === 'plugins.bundle.config') captured.settingsCard = r;
         },
         register: (o, C) => { o.__comp = C; return o; },
       },
@@ -570,5 +571,43 @@ test('sidebar panel: the deliver-without-a-live-agent switch mirrors the host se
   tree = expandFn(captured.sidebar.__comp({}));
   const box2 = findAll(tree, (n) => n.type === 'input' && n.props?.type === 'checkbox')[0];
   assert.equal(box2.props.checked, true, 'switch shows the saved value after the POST');
+});
+
+test('Plugins page: the bundle registers its configuration card under its package name', async () => {
+  const react = makeInteractiveReact();
+  const mod = loadBundle(react);
+  const captured = applySlots(mod);
+
+  assert.equal(captured.settingsCard.name, 'plugins.bundle.config');
+  assert.equal(captured.settingsCard.key, '@ottttto/dsh-scheduled-send', 'keyed by the bundle package name');
+  assert.equal(captured.settingsCard.locale, 'dsh-scheduled-send');
+
+  const calls = [];
+  globalThis.fetch = async (path, opts = {}) => {
+    calls.push({ path, method: opts.method || 'GET', body: opts.body });
+    if ((opts.method || 'GET') === 'POST' && path.includes('/config')) {
+      return { ok: true, json: async () => ({ settings: JSON.parse(opts.body) }) };
+    }
+    return { ok: true, json: async () => ({ now: 0, tasks: [], settings: { deliverWithoutLiveAgent: true } }) };
+  };
+
+  const props = { view: 'page', ...captured.settingsCard.inject() };
+  react.reset();
+  expandFn(captured.settingsCard.__comp(props));
+  react.runEffects(); // the card reads the host value on mount
+  await new Promise((r) => setTimeout(r, 5));
+  react.reset();
+  const tree = expandFn(captured.settingsCard.__comp(props));
+
+  const box = findAll(tree, (n) => n.type === 'input' && n.props?.type === 'checkbox')[0];
+  assert.ok(box, 'toggle rendered on the bundle page');
+  assert.equal(box.props.checked, true, 'reflects the host setting');
+  assert.match(JSON.stringify(texts(tree)), /Deliver without a live agent/, 'labelled');
+
+  box.props.onChange({ target: { checked: false } });
+  await new Promise((r) => setTimeout(r, 5));
+  const post = calls.find((c) => c.method === 'POST' && c.path.includes('/config'));
+  assert.ok(post, 'toggle POSTs the config route');
+  assert.deepEqual(JSON.parse(post.body), { deliverWithoutLiveAgent: false });
 });
 

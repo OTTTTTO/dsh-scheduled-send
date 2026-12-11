@@ -438,6 +438,55 @@ function createClientPluginBody(React) {
     ]);
   }
 
+  /* --- bundle configuration card (Plugins page → this bundle's page) ---- */
+  function ScheduledSettingsCard(props) {
+    const t = tOf(props);
+    const core = props.settingsCore || {
+      read: () => ({}),
+      refresh: async () => ({}),
+      set: async () => ({}),
+    };
+    const [, setTick] = React.useState(0);
+    const [error, setError] = React.useState(null);
+
+    // the page mounts without a poll: read the host value once on mount
+    React.useEffect(() => {
+      let stopped = false;
+      void (async () => {
+        await core.refresh().catch(() => {});
+        if (!stopped) setTick((n) => n + 1);
+      })();
+      return () => { stopped = true; };
+    }, []);
+
+    const on = core.read().deliverWithoutLiveAgent === true;
+    return h("div", {
+      "data-plugin": "dsh-scheduled-send-settings",
+      style: { fontSize: 12, lineHeight: "18px", maxWidth: "42rem" },
+    }, [
+      h("label", {
+        key: "row",
+        style: { display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer" },
+      }, [
+        h("input", {
+          key: "cb", type: "checkbox", checked: on,
+          style: { width: 14, height: 14, margin: "2px 0 0", accentColor: "#3b82f6", flexShrink: 0 },
+          onChange: (e) => {
+            const next = !!e?.target?.checked;
+            setError(null);
+            core.set({ deliverWithoutLiveAgent: next }).catch((err) => setError(String(err?.message || err)));
+            setTick((n) => n + 1);
+          },
+        }),
+        h("span", { key: "l", style: { flex: 1, minWidth: 0 } }, [
+          h("span", { key: "t", style: { fontWeight: 600 } }, t("settings.wake")),
+          h("span", { key: "h", style: { display: "block", opacity: .65, marginTop: 2 } }, t("settings.wakeHint")),
+        ]),
+      ]),
+      error ? h("p", { key: "e", style: { color: "#dc2626", margin: "4px 0 0" } }, error) : null,
+    ]);
+  }
+
   /** Client plugin body. Returns the cordis plugin ({inject, apply}). */
   return function buildPlugin({ stateRoutePath, fetchImpl }) {
     const schedulePath = stateRoutePath.replace(/\/state$/, "/schedule");
@@ -567,6 +616,21 @@ function createClientPluginBody(React) {
             return { sessionId, core, onTaskCreated: () => panelCore.refresh() };
           },
         }, ScheduledDock));
+        // The canonical settings seat in the desktop app: the bundle's own page
+        // on the sidebar **Plugins** page (between its description and its rows),
+        // keyed by the bundle package name. Rendered with `view: 'page'` only.
+        scope.slots.inject("plugins.bundle.config", () => scope.slots.register({
+          name: "plugins.bundle.config",
+          key: "@ottttto/dsh-scheduled-send",
+          locale: NS,
+          inject: () => ({
+            settingsCore: {
+              read: () => panelCore.settings(),
+              refresh: () => panelCore.refresh(),
+              set: (patch) => panelCore.setSettings(patch),
+            },
+          }),
+        }, ScheduledSettingsCard));
       });
     }
     return { core, inject, apply };
