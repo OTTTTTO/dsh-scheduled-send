@@ -9,6 +9,18 @@ function createClientPluginBody(React) {
   const h = React.createElement;
   const TOUCH_MIN = 40; // FIX 5: touch target height on mobile
 
+  /**
+   * Locale seat for a slot component. The renderer injects `t` for entries
+   * registered with `locale: NS`; it follows the active DSH UI language and
+   * falls back to English. Without a seat (or when the namespace is not
+   * registered) the built-in English copy applies, so a reader whose language
+   * is not Chinese never sees Chinese by default.
+   */
+  function tOf(props) {
+    const seat = props && props.t;
+    return typeof seat === "function" ? seat : builtinT;
+  }
+
   function pad2(n) { return String(n).padStart(2, "0"); }
 
   function toDatetimeLocalValue(ms) {
@@ -24,6 +36,7 @@ function createClientPluginBody(React) {
   /* --- ⏰ composer button (conversation.input.right) -------------------- */
   function ScheduleButton(props) {
     const core = props.core;
+    const t = tOf(props);
     const [open, setOpen] = React.useState(false);
     const [timeValue, setTimeValue] = React.useState("");
     const [busy, setBusy] = React.useState(false);
@@ -43,9 +56,9 @@ function createClientPluginBody(React) {
     const submit = async () => {
       if (busy) return;
       const content = String(draft ?? "");
-      if (!content.trim()) { setError("输入框内容为空，请先输入要定时发送的内容"); return; }
+      if (!content.trim()) { setError(t("error.empty")); return; }
       const at = timeValue ? new Date(timeValue).getTime() : NaN;
-      if (!Number.isFinite(at) || at <= Date.now()) { setError("发送时间必须是未来时间"); return; }
+      if (!Number.isFinite(at) || at <= Date.now()) { setError(t("error.past")); return; }
       setBusy(true);
       setError(null);
       try {
@@ -106,16 +119,16 @@ function createClientPluginBody(React) {
               display: "inline-flex", alignItems: "center", borderRadius: 999,
               padding: "1px 8px", fontSize: 11, fontWeight: 700,
               background: "rgba(59,130,246,.16)", color: "#3b82f6",
-            } }, "⏳ 定时发送中"))
+            } }, t("button.badge")))
         : null,
       h("button", {
         key: "alarm", type: "button", onClick: open ? () => setOpen(false) : openPopover,
-        title: "定时发送", "aria-label": "定时发送", style: btnStyle,
-      }, "⏰ 定时"),
+        title: t("button.title"), "aria-label": t("button.title"), style: btnStyle,
+      }, t("button.label")),
       open
         ? h("div", { key: "pop", style: popCard }, [
-            h("div", { key: "title", style: { fontWeight: 700, fontSize: 13 } }, "定时发送"),
-            h("label", { key: "lt", style: fieldLbl }, "发送时间（默认当前 +5 分钟）"),
+            h("div", { key: "title", style: { fontWeight: 700, fontSize: 13 } }, t("popover.title")),
+            h("label", { key: "lt", style: fieldLbl }, t("popover.timeLabel")),
             h("input", {
               key: "t", type: "datetime-local", value: timeValue,
               onChange: (e) => setTimeValue(e?.target?.value ?? e), style: fieldIn,
@@ -124,11 +137,11 @@ function createClientPluginBody(React) {
               h("button", {
                 key: "ok", type: "button", disabled: busy, onClick: submit,
                 style: actionBtn({ border: "none", fontWeight: 600, color: "#fff", background: "#3b82f6", opacity: busy ? .6 : 1, cursor: busy ? "wait" : "pointer" }),
-              }, busy ? "提交中…" : "确认"),
+              }, busy ? t("popover.submitting") : t("popover.confirm")),
               h("button", {
                 key: "no", type: "button", onClick: () => setOpen(false),
                 style: actionBtn({ border: "1px solid " + (isDark ? "rgba(255,255,255,.2)" : "rgba(0,0,0,.18)"), background: "transparent", color: "inherit", cursor: "pointer" }),
-              }, "取消"),
+              }, t("common.cancel")),
               error ? h("span", { key: "e", style: { color: "#dc2626", wordBreak: "break-word" } }, error) : null,
             ]),
           ])
@@ -139,6 +152,7 @@ function createClientPluginBody(React) {
   /* --- pending-task dock (conversation.input.dock) ---------------------- */
   function ScheduledDock(props) {
     const core = props.core;
+    const t = tOf(props);
     const [, setTick] = React.useState(0);
     // FIX 2: tri-state user override — null = default policy, 'expanded',
     // 'collapsed' (manual collapse-all works for ANY count).
@@ -172,7 +186,7 @@ function createClientPluginBody(React) {
 
     const tasks = core.visibleTasks();
     const err = core.lastError();
-    const st = collapseState(tasks, { user, mobile });
+    const st = collapseState(tasks, { user, mobile, t });
     const visible = tasks.slice(0, st.visibleCount);
     const showToggle = tasks.length > 0;
     if (!tasks.length && !err) return null;
@@ -199,14 +213,14 @@ function createClientPluginBody(React) {
         fontSize: 11, background: "transparent", color: "inherit", flexShrink: 0,
         ...(mobile ? { minHeight: TOUCH_MIN } : {}),
       },
-    }, "取消");
+    }, t("common.cancel"));
 
     return h("div", { "data-plugin": "dsh-scheduled-send-dock", style: rowStyle }, [
       err
         ? h("div", {
             key: "err",
             style: { padding: "3px 8px", borderRadius: 8, background: "rgba(220,38,38,.10)", color: "#dc2626", wordBreak: "break-word" },
-          }, "⚠ 加载失败，显示上一次列表：" + err)
+          }, t("dock.errorPrefix") + err)
         : null,
       showToggle && st.summary
         ? h("button", {
@@ -219,12 +233,12 @@ function createClientPluginBody(React) {
             },
           }, st.summary)
         : null,
-      visible.map((t) => h("div", { key: t.id, style: entryStyle }, [
-          h("div", { key: "src", style: srcStyle }, t.content),
+      visible.map((task) => h("div", { key: task.id, style: entryStyle }, [
+          h("div", { key: "src", style: srcStyle }, task.content),
           h("div", { key: "meta", style: metaStyle }, [
-            h("span", { key: "at" }, formatLocalTime(t.sendAt)),
-            h("span", { key: "cd" }, formatCountdown(t.sendAt, Date.now()) + "后发送"),
-            h("span", { key: "sp", style: { marginLeft: "auto" } }, cancelBtn(t.id)),
+            h("span", { key: "at" }, formatLocalTime(task.sendAt)),
+            h("span", { key: "cd" }, t("dock.sendsIn", { countdown: formatCountdown(task.sendAt, Date.now(), t) })),
+            h("span", { key: "sp", style: { marginLeft: "auto" } }, cancelBtn(task.id)),
           ]),
         ])),
     ]);
@@ -233,6 +247,7 @@ function createClientPluginBody(React) {
   /* --- sidebar footer「定时任务」panel (0.3.0) ---------------------------- */
   function ScheduledTasksPanel(props) {
     const core = props.panelCore;
+    const t = tOf(props);
     const [open, setOpen] = React.useState(false);
     const [tick, setTick] = React.useState(0);
     const [hover, setHover] = React.useState(false);
@@ -292,17 +307,17 @@ function createClientPluginBody(React) {
       },
     }, String(n));
 
-    const jump = (t) => {
+    const jump = (task) => {
       // failure mode: jump unavailable/unknown session → keep the panel open,
       // keep the row (still cancellable); never throw into the click handler.
-      const ok = props.openSession ? props.openSession(t.conversationId) : false;
+      const ok = props.openSession ? props.openSession(task.conversationId) : false;
       if (ok) setOpen(false);
     };
-    const cancelBtn = (t) => h("button", {
+    const cancelBtn = (task) => h("button", {
       key: "x", type: "button",
       onClick: (e) => {
         if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-        core.cancelTask(t.id).catch(() => {});
+        core.cancelTask(task.id).catch(() => {});
         setTick((n) => n + 1);
       },
       style: {
@@ -310,7 +325,32 @@ function createClientPluginBody(React) {
         padding: "0 8px", fontSize: 11, background: "transparent", color: "inherit", flexShrink: 0,
         ...(mobile ? { minHeight: TOUCH_MIN, boxSizing: "border-box" } : {}),
       },
-    }, "取消");
+    }, t("common.cancel"));
+
+    // panel switch: deliver even when the conversation has no live agent
+    const wakeOn = core.settings().deliverWithoutLiveAgent === true;
+    const wakeRow = h("label", {
+      key: "wake",
+      title: t("settings.wakeHint"),
+      style: {
+        display: "flex", alignItems: "center", gap: 6, marginBottom: 6,
+        fontSize: 11, opacity: .85, cursor: "pointer", lineHeight: "16px",
+        ...(mobile ? { minHeight: TOUCH_MIN, boxSizing: "border-box" } : {}),
+      },
+    }, [
+      h("input", {
+        key: "cb", type: "checkbox", checked: wakeOn,
+        style: { width: 14, height: 14, margin: 0, accentColor: "#3b82f6", flexShrink: 0 },
+        onChange: (e) => {
+          const next = !!e?.target?.checked;
+          // optimistic: the poll re-reads the host value; a rejection simply
+          // leaves the host value in place on the next refresh
+          core.setSettings({ deliverWithoutLiveAgent: next }).catch(() => {});
+          setTick((n) => n + 1);
+        },
+      }),
+      h("span", { key: "l" }, t("settings.wake")),
+    ]);
 
     const footer = open
       ? h("div", {
@@ -329,53 +369,55 @@ function createClientPluginBody(React) {
           h("div", {
             key: "head", style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 6 },
           }, [
-            h("span", { key: "t", style: { fontWeight: 700, fontSize: 13 } }, "⏰ 定时任务"),
-            h("span", { key: "n", style: { opacity: .6 } }, all.length ? `${all.length} 条待发送` : ""),
+            h("span", { key: "t", style: { fontWeight: 700, fontSize: 13 } }, t("panel.title")),
+            h("span", { key: "n", style: { opacity: .6 } }, all.length ? t("panel.pending", { n: all.length }) : ""),
             h("button", {
               key: "close", type: "button", onClick: () => setOpen(false),
+              title: t("common.close"), "aria-label": t("common.close"),
               style: { cursor: "pointer", marginLeft: "auto", border: "none", background: "transparent", color: "inherit", fontSize: 14, lineHeight: 1 },
             }, "✕"),
           ]),
+          wakeRow,
           err
             ? h("div", {
                 key: "err",
                 style: { padding: "3px 8px", borderRadius: 8, background: "rgba(220,38,38,.10)", color: "#dc2626", wordBreak: "break-word" },
-              }, "⚠ 加载失败，显示上一次列表：" + err)
+              }, t("dock.errorPrefix") + err)
             : null,
           !all.length && !err
             ? h("div", { key: "empty", style: { padding: "18px 0", textAlign: "center", opacity: .6 } }, [
-                h("div", { key: "l1" }, "暂无定时任务"),
-                h("div", { key: "l2", style: { marginTop: 4 } }, "在会话输入框点击 ⏰ 定时 即可创建"),
+                h("div", { key: "l1" }, t("panel.empty")),
+                h("div", { key: "l2", style: { marginTop: 4 } }, t("panel.emptyHint")),
               ])
             : null,
-          annotated.map((t) => h("div", {
-            key: t.id, "data-task": t.id,
-            onClick: () => { if (t.sessionExists) jump(t); },
-            title: t.sessionExists ? "打开对应会话" : "会话不存在，仅可取消",
+          annotated.map((task) => h("div", {
+            key: task.id, "data-task": task.id,
+            onClick: () => { if (task.sessionExists) jump(task); },
+            title: task.sessionExists ? t("panel.rowOpen") : t("panel.rowDead"),
             style: {
               display: "flex", flexDirection: "column", gap: 2, padding: "6px 8px", marginBottom: 4,
               borderRadius: 8, background: "rgba(59,130,246,.10)", border: "1px solid rgba(59,130,246,.22)",
-              cursor: t.sessionExists ? "pointer" : "default",
-              opacity: t.sessionExists ? 1 : 0.5,
+              cursor: task.sessionExists ? "pointer" : "default",
+              opacity: task.sessionExists ? 1 : 0.5,
               wordBreak: "break-word", maxWidth: "100%", boxSizing: "border-box",
             },
           }, [
             h("div", { key: "c", style: { whiteSpace: "pre-wrap", fontFamily: "monospace" } },
-              summarizeContent(t.content) || "(空内容)"),
+              summarizeContent(task.content) || t("panel.emptyContent")),
             h("div", { key: "m", style: { display: "flex", alignItems: "center", gap: 8, color: "rgba(128,128,128,1)" } }, [
               h("span", { key: "s", style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } },
-                t.sessionExists ? t.sessionTitle : "会话不存在"),
-              h("span", { key: "at" }, formatLocalTime(t.sendAt)),
+                task.sessionExists ? task.sessionTitle : t("panel.sessionMissing")),
+              h("span", { key: "at" }, formatLocalTime(task.sendAt)),
             ]),
             h("div", { key: "act", style: { display: "flex", alignItems: "center", gap: 8 } }, [
               h("span", { key: "cd", style: { color: "#3b82f6", fontWeight: 600 } },
-                "⏳ " + formatCountdown(t.sendAt, Date.now()) + "后发送"),
-              h("span", { key: "sp", style: { marginLeft: "auto" } }, cancelBtn(t)),
+                t("panel.sendsIn", { countdown: formatCountdown(task.sendAt, Date.now(), t) })),
+              h("span", { key: "sp", style: { marginLeft: "auto" } }, cancelBtn(task)),
             ]),
           ])),
           overflow > 0
             ? h("div", { key: "more", style: { textAlign: "center", opacity: .6, padding: "4px 0" } },
-                `仅显示最近 ${annotated.length} 条（共 ${all.length} 条）`)
+                t("panel.more", { shown: annotated.length, total: all.length }))
             : null,
         ])
       : null;
@@ -386,19 +428,69 @@ function createClientPluginBody(React) {
         key: "btn", type: "button",
         className: "ssb_badge",
         onClick: () => { setOpen(!open); setTick((n) => n + 1); },
-        title: "定时任务", "aria-label": "定时任务", style: entryBtn,
+        title: t("panel.titleShort"), "aria-label": t("panel.titleShort"), style: entryBtn,
       }, [
         h("span", { key: "i", style: iconBox }, "⏰"),
-        h("span", { key: "l", style: labelStyle }, "定时任务"),
+        h("span", { key: "l", style: labelStyle }, t("panel.titleShort")),
         all.length ? badge(all.length) : null,
       ]),
       footer,
     ]);
   }
 
+  /* --- bundle configuration card (Plugins page → this bundle's page) ---- */
+  function ScheduledSettingsCard(props) {
+    const t = tOf(props);
+    const core = props.settingsCore || {
+      read: () => ({}),
+      refresh: async () => ({}),
+      set: async () => ({}),
+    };
+    const [, setTick] = React.useState(0);
+    const [error, setError] = React.useState(null);
+
+    // the page mounts without a poll: read the host value once on mount
+    React.useEffect(() => {
+      let stopped = false;
+      void (async () => {
+        await core.refresh().catch(() => {});
+        if (!stopped) setTick((n) => n + 1);
+      })();
+      return () => { stopped = true; };
+    }, []);
+
+    const on = core.read().deliverWithoutLiveAgent === true;
+    return h("div", {
+      "data-plugin": "dsh-scheduled-send-settings",
+      style: { fontSize: 12, lineHeight: "18px", maxWidth: "42rem" },
+    }, [
+      h("label", {
+        key: "row",
+        style: { display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer" },
+      }, [
+        h("input", {
+          key: "cb", type: "checkbox", checked: on,
+          style: { width: 14, height: 14, margin: "2px 0 0", accentColor: "#3b82f6", flexShrink: 0 },
+          onChange: (e) => {
+            const next = !!e?.target?.checked;
+            setError(null);
+            core.set({ deliverWithoutLiveAgent: next }).catch((err) => setError(String(err?.message || err)));
+            setTick((n) => n + 1);
+          },
+        }),
+        h("span", { key: "l", style: { flex: 1, minWidth: 0 } }, [
+          h("span", { key: "t", style: { fontWeight: 600 } }, t("settings.wake")),
+          h("span", { key: "h", style: { display: "block", opacity: .65, marginTop: 2 } }, t("settings.wakeHint")),
+        ]),
+      ]),
+      error ? h("p", { key: "e", style: { color: "#dc2626", margin: "4px 0 0" } }, error) : null,
+    ]);
+  }
+
   /** Client plugin body. Returns the cordis plugin ({inject, apply}). */
   return function buildPlugin({ stateRoutePath, fetchImpl }) {
     const schedulePath = stateRoutePath.replace(/\/state$/, "/schedule");
+    const configPath = stateRoutePath.replace(/\/state$/, "/config");
     const doFetch = fetchImpl || ((...a) => fetch(...a));
 
     let currentSessionId = null;
@@ -422,6 +514,15 @@ function createClientPluginBody(React) {
         return res.json();
       },
       cancelSchedule: doCancel,
+      postSettings: async (patch) => {
+        const res = await doFetch(configPath, {
+          method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify(patch),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || ("HTTP " + res.status));
+        return body.settings || {};
+      },
     });
     panelCore.setSession(null);
 
@@ -452,8 +553,23 @@ function createClientPluginBody(React) {
     });
     core.defaultSendAt = () => defaultSendAt();
 
-    const inject = ["slots", "sessions"]; // sessions: sidebar panel jump (0.3.0)
+    // sessions: sidebar panel jump (0.3.0); locale: the dictionaries and the
+    // t() seat every surface translates through.
+    const inject = ["slots", "sessions", "locale"];
     function apply(ctx) {
+      // UI copy: zh + en dictionaries on the DSH locale service, plus Russian as
+      // its own per-locale registration. DSH resolves a language's fallback
+      // chain and ends it at en, so any language without a dictionary here reads
+      // the English copy; a switch re-renders the slots live.
+      try {
+        if (typeof ctx.effect === "function" && ctx.locale && typeof ctx.locale.register === "function") {
+          ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-scheduled-send: dictionaries");
+          ctx.effect(() => ctx.locale.register(NS, "ru", ru), "dsh-scheduled-send: russian dictionary");
+        }
+      } catch (err) {
+        // Locale service unavailable in this composition — the built-in English
+        // copy (builtinT) keeps the surfaces readable.
+      }
       // due-time delivery: refresh the sidebar panel the moment a task fires
       ctx.on?.('guard/scheduled-due', () => { void panelCore.refresh(); });
       ctx.on?.('guard/scheduled-dropped', () => { void panelCore.refresh(); });
@@ -476,11 +592,13 @@ function createClientPluginBody(React) {
           name: "sidebar.footer.action",
           id: "@ottttto/dsh-scheduled-send",
           order: 20,
+          locale: NS,
         }, (slotProps) => ScheduledTasksPanel({ ...(slotProps || {}), panelCore, openSession, sessionById })));
         scope.slots.inject("conversation.input.right", () => scope.slots.register({
           name: "conversation.input.right",
           id: "@ottttto/dsh-scheduled-send",
           order: 100,
+          locale: NS,
           inject: (sessionId) => {
             currentSessionId = sessionId;
             core.setSession(sessionId); // dock/button are conversation-scoped
@@ -491,12 +609,28 @@ function createClientPluginBody(React) {
           name: "conversation.input.dock",
           id: "@ottttto/dsh-scheduled-send",
           order: 30,
+          locale: NS,
           inject: (sessionId) => {
             currentSessionId = sessionId;
             core.setSession(sessionId);
             return { sessionId, core, onTaskCreated: () => panelCore.refresh() };
           },
         }, ScheduledDock));
+        // The canonical settings seat in the desktop app: the bundle's own page
+        // on the sidebar **Plugins** page (between its description and its rows),
+        // keyed by the bundle package name. Rendered with `view: 'page'` only.
+        scope.slots.inject("plugins.bundle.config", () => scope.slots.register({
+          name: "plugins.bundle.config",
+          key: "@ottttto/dsh-scheduled-send",
+          locale: NS,
+          inject: () => ({
+            settingsCore: {
+              read: () => panelCore.settings(),
+              refresh: () => panelCore.refresh(),
+              set: (patch) => panelCore.setSettings(patch),
+            },
+          }),
+        }, ScheduledSettingsCard));
       });
     }
     return { core, inject, apply };

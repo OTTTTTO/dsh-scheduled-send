@@ -3,9 +3,10 @@
 // calls POST/DELETE for scheduling. Payloads are display-safe only (no
 // secrets ever leave the host).
 //
-//   GET    /plugin-data/dsh-scheduled-send/state          → {now, tasks[]}
+//   GET    /plugin-data/dsh-scheduled-send/state          → {now, tasks[], settings}
 //   POST   /plugin-data/dsh-scheduled-send/schedule       → create {content, sendAt, conversationId}
 //   DELETE /plugin-data/dsh-scheduled-send/schedule?id=…  → cancel
+//   POST   /plugin-data/dsh-scheduled-send/config         → {deliverWithoutLiveAgent}
 //
 // The model-switch feature (popover dropdown, model-selected confirm route,
 // pending-switch payload) has been REMOVED. A legacy POST body containing a
@@ -13,6 +14,7 @@
 
 export const STATE_PATH = '/plugin-data/dsh-scheduled-send/state';
 export const SCHEDULE_PATH = '/plugin-data/dsh-scheduled-send/schedule';
+export const CONFIG_PATH = '/plugin-data/dsh-scheduled-send/config';
 
 /**
  * Register the routes on the host webServer.
@@ -51,6 +53,7 @@ export function registerScheduledSendRoutes(webServer, cache) {
       sendJson(res, 200, {
         now: now(),
         tasks: (cache.scheduler?.list?.() ?? []).filter(own),
+        settings: typeof cache.settings?.get === 'function' ? cache.settings.get() : {},
       });
     },
   }));
@@ -89,6 +92,41 @@ export function registerScheduledSendRoutes(webServer, cache) {
         sendJson(res, 200, { task });
       } catch (err) {
         sendJson(res, 400, { error: String(err?.message || err) });
+      }
+    },
+  }));
+
+  // POST config — the panel switch ("deliver without a live agent").
+  disposers.push(webServer.register({
+    kind: 'exact',
+    path: CONFIG_PATH,
+    handler: async (req = {}, res) => {
+      if ((req.method || 'GET').toUpperCase() !== 'POST') {
+        sendJson(res, 405, { error: 'method not allowed' });
+        return;
+      }
+      if (typeof cache.setSettings !== 'function') {
+        sendJson(res, 501, { error: '设置不可用' });
+        return;
+      }
+      const body = await readBody(req);
+      if (body === null || typeof body !== 'object') {
+        sendJson(res, 400, { error: '请求体必须是 JSON 对象' });
+        return;
+      }
+      if (!('deliverWithoutLiveAgent' in body)) {
+        sendJson(res, 400, { error: '缺少 deliverWithoutLiveAgent' });
+        return;
+      }
+      if (typeof body.deliverWithoutLiveAgent !== 'boolean') {
+        sendJson(res, 400, { error: 'deliverWithoutLiveAgent 必须是布尔值' });
+        return;
+      }
+      try {
+        const settings = await cache.setSettings({ deliverWithoutLiveAgent: body.deliverWithoutLiveAgent });
+        sendJson(res, 200, { settings });
+      } catch (err) {
+        sendJson(res, 500, { error: String(err?.message || err) });
       }
     },
   }));

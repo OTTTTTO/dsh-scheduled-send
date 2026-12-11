@@ -1,18 +1,20 @@
 {
   "name": "@ottttto/dsh-scheduled-send",
-  "version": "0.3.9",
-  "description": "DSH plugin: scheduled sending (⏰ composer button, dock list of pending tasks, sidebar 定时任务 panel with cross-session cancel, due-time delivery as a normal user bubble)",
+  "version": "0.5.2",
+  "description": "DSH plugin: scheduled sending (⏰ composer button, dock list of pending tasks, sidebar scheduled-sends panel with cross-session cancel, due-time delivery as a normal user bubble, optional wake of an idle conversation). UI ships Chinese + English + Russian; every other DSH language falls back to English.",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
     "src",
     "lib",
+    "locale/*.json",
     "cordis.patch.yml",
     "package.json",
     "README.md",
@@ -38,6 +40,7 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-sidebar"
       ],

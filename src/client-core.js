@@ -1,8 +1,36 @@
 // Client-layer core for dsh-scheduled-send (browser side, framework-free and
 // testable in Node). The lib/client.js bundle wraps this with React/slots.
 
+import { en, fillTemplate } from './locales.js';
+
 /** Media query marking the mobile layout (FIX 5). */
 export const MOBILE_QUERY = '(max-width: 480px)';
+
+/**
+ * Resolve one dictionary entry through the locale seat.
+ *
+ * `t` is the renderer-supplied translate function bound to this plugin's
+ * namespace (active UI language, falling back to English). It is optional so
+ * the core stays usable without a slot context: without it, the built-in
+ * English copy applies — a non-Chinese reader never sees Chinese by default.
+ * @param {((key: string) => string)|null|undefined} t
+ * @param {string} key
+ * @param {Record<string, string|number>} [vars]
+ */
+export function translate(t, key, vars) {
+  let template = null;
+  if (typeof t === 'function') {
+    try {
+      const resolved = t(key);
+      // A missing key comes back as the key itself — prefer the built-in copy.
+      if (typeof resolved === 'string' && resolved !== key) template = resolved;
+    } catch {
+      // a broken seat must not break rendering; use the built-in copy
+    }
+  }
+  if (template === null) template = en[key];
+  return fillTemplate(template === undefined ? key : template, vars);
+}
 
 /**
  * Grace window during which a freshly POSTed task survives a refresh whose
@@ -28,14 +56,15 @@ export function sortTasks(tasks) {
 /**
  * Collapse rule for the dock (FIX 2):
  *  - default (desktop): >1 entry → show ONLY the soonest (sendAt-min) entry
- *    plus a 「其余 N 条定时任务 ⌄」 summary toggle; ≤1 entry → expanded.
+ *    plus a "N more scheduled ⌄" summary toggle; ≤1 entry → expanded.
  *  - default (mobile): fully collapsed (summary only).
  *  - user 'expanded' → all entries; user 'collapsed' → nothing but the
  *    summary (manual collapse-all works for ANY count, including 1).
  * @param {Array} tasks already sorted ascending by sendAt
- * @param {{user?: 'expanded'|'collapsed'|null, mobile?: boolean}} [opts]
+ * @param {{user?: 'expanded'|'collapsed'|null, mobile?: boolean,
+ *          t?: (key: string) => string}} [opts] `t` is the locale seat
  */
-export function collapseState(tasks, { user = null, mobile = false } = {}) {
+export function collapseState(tasks, { user = null, mobile = false, t = null } = {}) {
   const list = tasks || [];
   if (!list.length) {
     return { display: 'expanded', visibleCount: 0, hiddenCount: 0, summary: null, collapsed: false };
@@ -44,12 +73,12 @@ export function collapseState(tasks, { user = null, mobile = false } = {}) {
   if (user === 'expanded') display = 'expanded';
   else if (user === 'collapsed') display = list.length > 1 ? 'one' : 'summary';
   if (display === 'one') {
-    return { display, visibleCount: 1, hiddenCount: list.length - 1, summary: `其余 ${list.length - 1} 条定时任务 ⌄`, collapsed: true };
+    return { display, visibleCount: 1, hiddenCount: list.length - 1, summary: translate(t, 'dock.others', { n: list.length - 1 }), collapsed: true };
   }
   if (display === 'summary') {
-    return { display, visibleCount: 0, hiddenCount: list.length, summary: `${list.length} 条定时任务 ⌄`, collapsed: true };
+    return { display, visibleCount: 0, hiddenCount: list.length, summary: translate(t, 'dock.summary', { n: list.length }), collapsed: true };
   }
-  return { display: 'expanded', visibleCount: list.length, hiddenCount: 0, summary: '收起 ⌃', collapsed: false };
+  return { display: 'expanded', visibleCount: list.length, hiddenCount: 0, summary: translate(t, 'dock.collapse'), collapsed: false };
 }
 
 /** Local-timezone "YYYY-MM-DD HH:mm" for a planned send time. */
@@ -60,20 +89,26 @@ export function formatLocalTime(ms) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** Countdown until sendAt ("N分N秒后" / "N小时N分后" / "即将发送"). */
-export function formatCountdown(sendAt, now) {
+/**
+ * Countdown until sendAt ("1m 30s" / "1h 0m" / "Sending now"), localized
+ * through the locale seat when one is supplied.
+ * @param {number} sendAt
+ * @param {number} now
+ * @param {((key: string) => string)|null} [t] locale seat
+ */
+export function formatCountdown(sendAt, now, t = null) {
   const ms = sendAt - now;
-  if (ms <= 0) return '即将发送';
+  if (ms <= 0) return translate(t, 'countdown.soon');
   const totalSec = Math.floor(ms / 1000);
   const d = Math.floor(totalSec / 86400);
   const h = Math.floor((totalSec % 86400) / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
-  // no trailing 后 — callers append their own verb (后发送 / 后重置 …)
-  if (d > 0) return `${d}天${h}小时`;
-  if (h > 0) return `${h}小时${m}分`;
-  if (m > 0) return `${m}分${s}秒`;
-  return `${s}秒`;
+  // no trailing verb — callers append their own ("… left" / "后发送")
+  if (d > 0) return translate(t, 'countdown.days', { d, h });
+  if (h > 0) return translate(t, 'countdown.hours', { h, m });
+  if (m > 0) return translate(t, 'countdown.minutes', { m, s });
+  return translate(t, 'countdown.seconds', { s });
 }
 
 /** Default confirmation time = now + 5 minutes. */
@@ -128,12 +163,13 @@ export function annotateSessions(tasks, sessionsById) {
  * @param {(id:string)=>Promise<boolean>} deps.cancelSchedule
  * @param {() => number} [deps.now]
  */
-export function createScheduledClientState({ fetchState, postSchedule, cancelSchedule, now = () => Date.now() } = {}) {
+export function createScheduledClientState({ fetchState, postSchedule, cancelSchedule, postSettings, now = () => Date.now() } = {}) {
   let tasks = [];
   let error = null;
   let timer = null;
   let stopped = false;
   let sessionId = null; // this dock belongs to exactly one conversation
+  let settings = {}; // plugin settings reported by the host (state route)
   const recentAdds = new Map(); // id → addedAt (FIX 4 grace window)
   // per-conversation cache: switching sessions shows the cached list
   // INSTANTLY (no ~1s wait for the network), then refresh() revalidates.
@@ -181,6 +217,19 @@ export function createScheduledClientState({ fetchState, postSchedule, cancelSch
     lastError() {
       return error;
     },
+    /** Plugin settings last reported by the host (state route). */
+    settings() {
+      return { ...settings };
+    },
+    /**
+     * Flip one plugin setting on the host and keep the reported value.
+     * @param {Record<string, unknown>} patch
+     */
+    async setSettings(patch) {
+      if (typeof postSettings !== 'function') throw new Error('postSettings is not configured');
+      settings = { ...settings, ...(await postSettings(patch)) };
+      return this.settings();
+    },
     snapshot() {
       return { tasks: sortTasks(tasks).filter(own), error, fetchedAt: now() };
     },
@@ -196,6 +245,7 @@ export function createScheduledClientState({ fetchState, postSchedule, cancelSch
         return this.snapshot();
       }
       error = null;
+      if (s && s.settings && typeof s.settings === 'object') settings = { ...s.settings };
       const server = (s?.tasks ?? []).filter(own);
       // FIX 4: keep freshly POSTed tasks whose id the (possibly stale) server
       // snapshot does not know yet; the server list stays authoritative for
@@ -219,7 +269,7 @@ export function createScheduledClientState({ fetchState, postSchedule, cancelSch
      * with its content intact (失败回滚保留表单).
      */
     async scheduleMessage(payload) {
-      if (!postSchedule) throw new Error('postSchedule 未配置');
+      if (!postSchedule) throw new Error('postSchedule is not configured');
       const result = await postSchedule(payload);
       const task = result?.task ?? result;
       if (task?.id && own(task)) {

@@ -1,6 +1,6 @@
 # dsh-scheduled-send · 定时发送
 
-> **EN**: Scheduled send for DeepSeek Harness (DSH) Web — draft a message in the composer, tap ⏰, and it fires into the bound conversation as a **normal user bubble** at the set time. Runs host-side: close the browser, it still sends. 中文说明如下。
+> **EN**: Scheduled send for DeepSeek Harness (DSH) Web — draft a message in the composer, tap ⏰, and it fires into the bound conversation as a **normal user bubble** at the set time. Runs host-side: close the browser, it still sends. The UI follows your DSH language: Chinese, English and Russian are built in, every other language reads English. 中文说明如下。
 
 <div align="center">
 
@@ -8,7 +8,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@ottttto/dsh-scheduled-send)](https://www.npmjs.com/package/@ottttto/dsh-scheduled-send)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/OTTTTTO/dsh-scheduled-send)](https://github.com/OTTTTTO/dsh-scheduled-send/stargazers)
-[![tests](https://img.shields.io/badge/tests-63%2F63%20green-brightgreen)](#%EF%B8%8F-开发)
+[![tests](https://img.shields.io/badge/tests-88%2F88%20green-brightgreen)](#%EF%B8%8F-开发)
 
 <br />
 
@@ -25,6 +25,8 @@
 ## 📑 目录
 
 - [✨ 功能一览](#-功能一览)
+- [🌐 语言 / Language](#-语言--language)
+- [🛎 无活跃会话时投递](#-无活跃会话时投递--deliver-without-a-live-agent)
 - [🚀 安装](#-安装)（含更新 / 源码安装 / 常见问题）
 - [🖼️ 使用演示](#%EF%B8%8F-使用演示)
 - [🧠 工作原理](#-工作原理)
@@ -32,6 +34,17 @@
 - [⚠️ 已知限制](#%EF%B8%8F-已知限制)
 - [🛠️ 开发](#%EF%B8%8F-开发)
 - [⭐ Star History](#-star-history)
+
+## 🌐 语言 / Language
+
+插件界面文案跟随 DSH 的界面语言（Settings → General → Language）：
+
+- 内置 **中文（zh）**、**英文（en）**、**俄文（ru）** 三套文案，经 DSH 语言服务注册（`ctx.locale.register(NS, { zh, en })` + 逐语言的 `register(NS, 'ru', ru)`），切换语言即时生效，无需刷新；
+- **其余语言一律显示英文**：DSH 的词典回退链终点是 `en`，日语 / 法语 / 西语 / 德语 / 葡语等没有本插件词典的语言都回落到英文；没有语言服务时（例如在测试环境里直接渲染 bundle）同样使用内置英文；
+- 中文与其他语言互不兜底——中文界面不会被英文覆盖，非中文界面也不会看到中文；
+- 只有文案被翻译——到点投递的消息正文是你自己写的内容，原样发送，不会被改写。
+
+The plugin UI follows the DSH language setting. Chinese, English and Russian dictionaries are registered with the DSH locale service (`ctx.locale.register(NS, { zh, en })` for the baseline pair, then a per-locale `ctx.locale.register(NS, 'ru', ru)`), and every slot entry declares `locale: NS`, so the renderer hands each surface the framework `t()` seat. DSH ends a language's fallback chain at `en`, so **any language without its own dictionary reads English** — never Chinese. Switching the DSH language re-renders the composer button, the in-conversation dock and the sidebar panel live. Without a locale seat (tests, exotic compositions) the built-in English copy applies. Message bodies you schedule are sent verbatim and never translated.
 
 ## ✨ 功能一览
 
@@ -43,6 +56,7 @@
 - **📋 会话内折叠列表**：输入框上方显示本会话任务；多条时常显最先到期 1 条 + 「其余 N 条 ⌄」可展开/收起；任意条数均可手动折叠
 - **♻️ 断电补发**：任务持久化在本地（`~/.dsh/dsh-scheduled-send/tasks.json`），重启 DSH 后恢复队列并向原会话补发；会话不在线时保留任务，恢复即补发
 - **📱 移动端适配**：≤480px 近全宽弹窗、≥40px 触控高度、面板默认收起、防横向溢出
+- **🛎 无活跃会话也能投递**（v0.5.0+）：到点时若原会话没有活跃 agent，插件可先唤醒该会话再投递，无需你手动打开（见下节）
 
 ## 🚀 安装
 
@@ -69,7 +83,8 @@ dsh plugin --profile web add @ottttto/dsh-scheduled-send@0.3.9     # 锁定版�
 
 ```bash
 git clone https://github.com/OTTTTTO/dsh-scheduled-send.git
-dsh plugin --profile web add /path/to/dsh-scheduled-send   # 本地路径安装
+dsh plugin --profile web add /path/to/dsh-scheduled-send            # 本地路径安装
+cd /path/to/dsh-scheduled-send && node scripts/build-client.mjs     # 改过 src/client-* 后重建 bundle
 ```
 
 </details>
@@ -104,6 +119,25 @@ dsh plugin --profile web add /path/to/dsh-scheduled-send   # 本地路径安装
 
 </div>
 
+## 🛎 无活跃会话时投递 / Deliver without a live agent
+
+到点投递默认要求目标会话**有一个活跃 agent**。会话空闲后 agent 会被宿主卸载，任务就留在队列里等到会话重新活起来——这正是很多「到点了怎么没发」的原因。
+
+v0.5.0 起插件提供一个开关：**侧边栏「定时任务」面板 → 「无活跃会话时也投递」**（默认关闭）。从 v0.5.2 起同一个开关也出现在 **侧边栏 Plugins 页面 → 本插件卡片 → 描述下方的配置区**（`plugins.bundle.config`，即桌面应用里「插件设置」的正规位置）。打开后，到点若没有活跃 agent，插件会先通过宿主 `ctx.agents` 唤醒（resume）该会话，再以正常用户气泡投递。
+
+- 开关状态持久化在 `<dataDir>/config.json`，也可以用插件行的 `config: { deliverWithoutLiveAgent: true }` 设默认值；
+- **两个入口**：侧边栏「定时任务」面板里，以及侧边栏 **Plugins** 页面 → 本插件卡片 → 描述下方的同名开关（`plugins.bundle.config` 槽位，桌面应用里插件的正式设置位置）；
+- 界面文案跟随 DSH 语言（zh / en / ru）；
+- 唤醒会**启动一次模型回合**并消耗 token，所以默认关闭，由你决定；
+- 唤醒失败（会话已删、写入句柄被占）按退避重试（1→2→4→5 分钟上限），不会死循环；
+- 关闭时行为与旧版一致：任务保留、按 5 秒间隔轮询，等你打开会话后立即补发。
+- **取消是可信的**：如果取消正好落在投递过程中（例如正在唤醒会话或等待会话空闲），任务会被标记为已取消，消息在真正插入前被丢弃，`DELETE` 此时返回 200 而不是 404；
+- **不会出现"幽灵实例"**：如果热重载时新实例拿不到 HTTP 路由（旧实例还占着同一个路径），新实例会立即停掉自己的调度器并让激活失败，而不是在旧实例背后偷偷再投递一次。
+
+Delivery by default needs a **live agent** for the target conversation, and an idle session's agent is unloaded by the host — which is why a scheduled message can sit in the queue. The switch above (sidebar *Scheduled sends* panel, off by default) makes the plugin resume the conversation through the host `ctx.agents` service first and deliver into it. It starts a model turn, so it stays opt-in. The state is persisted in `<dataDir>/config.json` and can also be defaulted from the bundle row's `config`.
+
+Two related guarantees: **cancel is honoured even mid-delivery** (the task is flagged and the message is dropped before injection, and `DELETE` answers 200 instead of 404), and a hot reload that cannot take over the plugin's HTTP routes stops its own scheduler and fails activation instead of delivering behind the running instance's back.
+
 ## 🧠 工作原理
 
 - **宿主半**（`src/index.js`）：调度器持久化任务队列；到点经 `runMaintenance + followup` 把消息（`source.kind: "user"`，与官方发送路径一致）注入目标会话的 agent——这正是消息能以**正常用户气泡**渲染、且**无需浏览器在线**的原因
@@ -125,7 +159,7 @@ dsh plugin --profile web add /path/to/dsh-scheduled-send   # 本地路径安装
 
 ```bash
 npm install
-npm test            # 63 项测试全绿（node --test，红绿 TDD 全程）
+npm test            # 88 项测试全绿（node --test，红绿 TDD 全程）
 npm run build       # 重建客户端 bundle（改 src/client-*.js 后必须执行）
 ```
 

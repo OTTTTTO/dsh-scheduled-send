@@ -2,9 +2,11 @@
 // the host webServer. Display-safe: no secrets. Model-switch routes REMOVED.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
 import { fs } from '../src/deps.js';
-import { registerScheduledSendRoutes, STATE_PATH, SCHEDULE_PATH } from '../src/host-routes.js';
+import { registerScheduledSendRoutes, STATE_PATH, SCHEDULE_PATH, CONFIG_PATH } from '../src/host-routes.js';
 import { createScheduler } from '../src/scheduler.js';
+import { createSettingsStore } from '../src/settings.js';
 
 // --- tiny fakes ------------------------------------------------------------
 function fakeWebServer() {
@@ -30,14 +32,16 @@ const fakeRes = () => {
 };
 const jsonOf = (r) => JSON.parse(r.body);
 
-const mkdtemp = async () => await fs.mkdtemp('/tmp/dss-routes-');
+// OS temp dir: '/tmp' does not exist on Windows.
+const mkdtemp = async () => await fs.mkdtemp(tmpdir() + '/dss-routes-');
 
 async function mkStack(opts = {}) {
   const ws = fakeWebServer();
   const dir = await mkdtemp();
   const clock = { now: () => 1_000 };
   const scheduler = await createScheduler({ dataDir: dir, clock, timers: manualTimers(), deliver: opts.deliver || (async () => {}) });
-  const cache = { scheduler, now: () => clock.now() };
+  const settings = createSettingsStore({ dataDir: dir });
+  const cache = { scheduler, now: () => clock.now(), settings, setSettings: (patch) => settings.save(patch) };
   registerScheduledSendRoutes(ws, cache);
   const call = async (method, url, body) => {
     const route = [...ws.routes.values()].find((r) => url.startsWith(r.path.split('?')[0]));
@@ -61,12 +65,13 @@ function manualTimers() {
 test('paths are namespaced to this plugin; model-selected route is GONE', () => {
   assert.equal(STATE_PATH, '/plugin-data/dsh-scheduled-send/state');
   assert.equal(SCHEDULE_PATH, '/plugin-data/dsh-scheduled-send/schedule');
+  assert.equal(CONFIG_PATH, '/plugin-data/dsh-scheduled-send/config');
 });
 
-test('REMOVED model switch: only state + schedule routes exist', async () => {
+test('REMOVED model switch: state + schedule + config routes exist', async () => {
   const { ws } = await mkStack();
   const paths = [...ws.routes.keys()].sort();
-  assert.deepEqual(paths, [SCHEDULE_PATH, STATE_PATH], 'no model-selected route registered');
+  assert.deepEqual(paths, [CONFIG_PATH, SCHEDULE_PATH, STATE_PATH], 'no model-selected route registered');
 });
 
 test('GET state returns tasks (ascending) + now, display-safe', async () => {
@@ -152,4 +157,33 @@ test('0.3.0 GET state WITHOUT conversationId returns ALL sessions’ tasks (pane
   const body = jsonOf(res);
   assert.deepEqual(body.tasks.map((t) => t.conversationId), ['sess-A', 'sess-B'], 'all sessions, ascending');
   assert.ok(body.tasks.every((t) => typeof t.conversationId === 'string' && t.conversationId), 'conversationId present on every task');
+});
+
+// --- settings: deliver without a live agent -----------------------------------
+test('GET state carries the plugin settings (default off)', async () => {
+  const { call } = await mkStack();
+  const body = jsonOf(await call('GET', STATE_PATH));
+  assert.deepEqual(body.settings, { deliverWithoutLiveAgent: false }, 'switch defaults to off');
+});
+
+test('POST config toggles deliverWithoutLiveAgent, persists it, and is read back by state', async () => {
+  const { call, dir } = await mkStack();
+  const res = await call('POST', CONFIG_PATH, { deliverWithoutLiveAgent: true });
+  assert.equal(res.status, 200);
+  assert.deepEqual(jsonOf(res).settings, { deliverWithoutLiveAgent: true });
+  assert.deepEqual(jsonOf(await call('GET', STATE_PATH)).settings, { deliverWithoutLiveAgent: true }, 'state reflects the saved value');
+  const saved = JSON.parse(await fs.readFile(`${dir}/config.json`, 'utf8'));
+  assert.equal(saved.deliverWithoutLiveAgent, true, 'persisted for the next boot');
+  const off = await call('POST', CONFIG_PATH, { deliverWithoutLiveAgent: false });
+  assert.deepEqual(jsonOf(off).settings, { deliverWithoutLiveAgent: false }, 'switch can be turned off again');
+});
+
+test('POST config validates: missing/!boolean value → 400; GET → 405', async () => {
+  const { call, dir } = await mkStack();
+  assert.equal((await call('POST', CONFIG_PATH, {})).status, 400, 'missing key rejected');
+  assert.equal((await call('POST', CONFIG_PATH, { deliverWithoutLiveAgent: 'yes' })).status, 400, 'non-boolean rejected');
+  assert.equal((await call('GET', CONFIG_PATH)).status, 405, 'read goes through state');
+  let persisted = null;
+  try { persisted = await fs.readFile(`${dir}/config.json`, 'utf8'); } catch { /* not written */ }
+  assert.equal(persisted, null, 'rejected requests write nothing');
 });
